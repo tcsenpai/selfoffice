@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "@selfoffice/docx-engine": "*",
-    "@selfoffice/pptx-engine": "*"
+    "@selfoffice/pptx-engine": "*",
+    "@selfoffice/pptx-render": "*"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

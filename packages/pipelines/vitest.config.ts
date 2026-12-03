@@ -13,6 +13,7 @@ export default defineConfig({
         here,
         '../pptx-engine/src/background-promote.ts',
       ),
+      '@selfoffice/pptx-engine/chart-subkind': resolve(here, '../pptx-engine/src/chart-subkind.ts'),
       '@selfoffice/pptx-engine/custgeom': resolve(here, '../pptx-engine/src/custgeom.ts'),
       '@selfoffice/pptx-engine': resolve(here, '../pptx-engine/src/index.ts'),
       '@selfoffice/pptx-render/preset-geometry': resolve(

@@ -120,7 +120,7 @@ async function load(
         'Op groups (selfoffice guide slides <group> prints one; selfoffice guide slides <op> prints one op):',
         docs.opGuideCatalog(),
         '',
-        'Building a new deck: `selfoffice guide slides design` (the staged workflow: style sheet, outline, one page file at a time, build, QC) and `selfoffice guide slides spec` (the outline and page spec JSON for `selfoffice slides check` and `selfoffice create --type pptx --spec`).',
+        'Building a new deck: `selfoffice guide slides design` (the staged workflow: deck style, outline, one page file at a time, build, QC) and `selfoffice guide slides spec` (the outline and page spec JSON for `selfoffice slides check` and `selfoffice create --type pptx --spec`).',
         '',
         'Every op: { "op": "<name>", "target": { "slide": <index|"s_n">, "el"?: "e_*" }, ...fields }.',
         'Units are EMU (914400 per inch; suffixes in/cm/mm/pt/px accepted); font sizes are pt. `selfoffice slides read <file>` lists ids and geometry.',
