@@ -58,7 +58,7 @@ import {
   numberFormatCategories,
 } from './number-format'
 import { setContextMenuCommandSink, registerPasteSpecialOpener } from './cell-context-menu'
-import { numberFormatLabel, type SelectionFormat } from './selection-format'
+import { alignmentEcho, numberFormatLabel, type SelectionFormat } from './selection-format'
 import { fontFamilyGroups, useSystemFontFamilies } from './system-fonts'
 import {
   isFormulaBarKeyTarget,
@@ -126,6 +126,7 @@ import type { SelectedTableRibbon } from './table-design-actions'
 import type { TableOptionKey } from './table-design'
 import { builtinTablePalette, tableStyleNames, type TableStyleFamily } from './table-styles'
 import { STATUS_BAR_FUNCS, type StatusBarFunc } from './status-bar-stats'
+import type { CellMode } from './cell-mode'
 import { SHEET_ZOOM_MAX, SHEET_ZOOM_MIN, clampZoomPercent } from './zoom-range'
 import { ZoomDialog } from './ZoomDialog'
 
@@ -297,6 +298,8 @@ interface ExcelShellProps {
   readonly onIsCellEditing: () => boolean
   /// Left side of the status bar (ready / streaming / AI progress messages).
   readonly statusMessage: string
+  /// Excel's status-bar mode: Ready / Enter / Edit
+  readonly cellMode?: CellMode
   readonly emptyCsvNotice: boolean
   readonly onOpenWorkbook: () => void
   readonly onDismissEmptyCsvNotice: () => void
@@ -556,6 +559,7 @@ export function ExcelShell({
   onIsCellEditing,
   openingWorkbook,
   statusMessage,
+  cellMode = 'ready',
   emptyCsvNotice,
   onOpenWorkbook,
   onDismissEmptyCsvNotice,
@@ -1109,6 +1113,7 @@ export function ExcelShell({
           {/* Status bar spans the sheet column only — the AI dock keeps the full window height (unified with docs/slides). */}
           <footer className="status-bar" onContextMenu={openStatsMenu}>
             <div className="status-left">
+              <span className="status-mode">{t(CELL_MODE_LABEL[cellMode])}</span>
               {/* Formula view is per sheet and survives a save, so a sheet can
                   open showing formulas instead of values. Say so in the status
                   bar: the one-off toast that announced the switch is gone by
@@ -2049,6 +2054,8 @@ function Ribbon({
   const [fillColor, setFillColor] = useState('#FFF2CC')
   const [borderColor, setBorderColor] = useState('#000000')
   const { families: systemFontFamilies, load: loadSystemFonts } = useSystemFontFamilies()
+  // the selection's alignment, pressed on the Alignment group as in Excel
+  const alignEcho = alignmentEcho(selectionFormat)
   // Large menu button: a native select stretched invisibly over the tool,
   // each option carrying its full command string.
   const largeMenu = (
@@ -3836,6 +3843,8 @@ function Ribbon({
             <button
               data-tip={t('appTopAlign')}
               aria-label={t('appTopAlign')}
+              className={alignEcho.vertical === 'top' ? 'is-active' : ''}
+              aria-pressed={alignEcho.vertical === 'top'}
               onClick={() => onCommand('valign:top')}
             >
               <ToolSymbol symbol="⤒" />
@@ -3843,6 +3852,8 @@ function Ribbon({
             <button
               data-tip={t('appMiddleAlign')}
               aria-label={t('appMiddleAlign')}
+              className={alignEcho.vertical === 'center' ? 'is-active' : ''}
+              aria-pressed={alignEcho.vertical === 'center'}
               onClick={() => onCommand('valign:middle')}
             >
               <ToolSymbol symbol="↕" />
@@ -3850,6 +3861,8 @@ function Ribbon({
             <button
               data-tip={t('appBottomAlign')}
               aria-label={t('appBottomAlign')}
+              className={alignEcho.vertical === 'bottom' ? 'is-active' : ''}
+              aria-pressed={alignEcho.vertical === 'bottom'}
               onClick={() => onCommand('valign:bottom')}
             >
               <ToolSymbol symbol="⤓" />
@@ -3882,6 +3895,8 @@ function Ribbon({
             <button
               data-tip={t('appAlignLeft')}
               aria-label={t('appAlignLeft')}
+              className={alignEcho.horizontal === 'left' ? 'is-active' : ''}
+              aria-pressed={alignEcho.horizontal === 'left'}
               onClick={() => onCommand('align:left')}
             >
               <ToolSymbol symbol="≡" />
@@ -3889,6 +3904,8 @@ function Ribbon({
             <button
               data-tip={t('appAlignCenter')}
               aria-label={t('appAlignCenter')}
+              className={alignEcho.horizontal === 'center' ? 'is-active' : ''}
+              aria-pressed={alignEcho.horizontal === 'center'}
               onClick={() => onCommand('align:center')}
             >
               <ToolSymbol symbol="≣" />
@@ -3896,6 +3913,8 @@ function Ribbon({
             <button
               data-tip={t('appAlignRight')}
               aria-label={t('appAlignRight')}
+              className={alignEcho.horizontal === 'right' ? 'is-active' : ''}
+              aria-pressed={alignEcho.horizontal === 'right'}
               onClick={() => onCommand('align:right')}
             >
               <ToolSymbol symbol="☰" />
@@ -4221,6 +4240,12 @@ function autoSumOptions(t: (key: StringKey) => string): { value: string; label: 
     { value: 'MAX', label: t('appFnMax') },
     { value: 'MIN', label: t('appFnMin') },
   ]
+}
+
+const CELL_MODE_LABEL: Record<CellMode, StringKey> = {
+  ready: 'appModeReady',
+  enter: 'appModeEnter',
+  edit: 'appModeEdit',
 }
 
 const STAT_LABEL: Record<StatusBarFunc, StringKey> = {
