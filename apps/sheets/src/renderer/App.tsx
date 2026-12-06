@@ -38,6 +38,7 @@ import { installEditorScrollFollow } from './editor-scroll-follow'
 import { installCellModeWatch, type CellMode } from './cell-mode'
 import { installHeaderEcho } from './header-echo'
 import { installGridGrowth } from './grid-growth'
+import { installVirtualScrollbar } from './virtual-scrollbar'
 // Excel's scrollbar rail; patched at import, before the first sheet renders
 import './scrollbar-track'
 import { installCanvasResize } from './canvas-resize'
@@ -408,6 +409,7 @@ import {
 import type { SheetProtectionAllow } from '@selfoffice/xlsx-gateway/gateway/xlsx-protection'
 import { installCtrlDragFill } from './ctrl-drag-fill'
 import { installContextSubmenuReopenFix } from './context-submenu-reopen-fix'
+import { installContextSubmenuSwitch } from './context-submenu-switch'
 import { installMenuInputEnter } from './menu-input-enter'
 import { installCellContextMenu } from './cell-context-menu'
 import { installClipboardAnchorTile } from './clipboard-anchor-tile'
@@ -2371,6 +2373,8 @@ export function App({
     // the grid is sized to the data, so a blank sheet stops scrolling a few
     // columns past its last cell; this extends it ahead of the viewport
     const gridGrowthDispose = installGridGrowth(runtime)
+    // Excel's scroll thumbs: sized by the used range and the view, not the sheet
+    const virtualScrollbarDispose = installVirtualScrollbar(runtime)
     // the canvas follows its host even while the page is too busy for Univer's
     // idle-time resize
     const canvasResizeDispose = installCanvasResize(runtime)
@@ -2582,6 +2586,9 @@ export function App({
     // A context-menu submenu re-hovered within Univer's close delay stays
     // invisible; re-trigger its positioning (selfoffice#337).
     const contextSubmenuReopenDisposable = installContextSubmenuReopenFix()
+    // Moving to another item closes the open submenu at once, as a macOS
+    // menu does, instead of after Univer's 500 ms delay.
+    const contextSubmenuSwitchDisposable = installContextSubmenuSwitch()
     // Enter in a context-menu count box (insert N rows/columns, column
     // width) runs the row's action instead of only committing the number.
     installMenuInputEnter(runtime)
@@ -4072,6 +4079,7 @@ export function App({
       undoRedoSub.unsubscribe()
       findRevealDispose()
       gridGrowthDispose()
+      virtualScrollbarDispose()
       canvasResizeDispose()
       editorScrollFollow.dispose()
       cellModeDispose()
@@ -4114,6 +4122,7 @@ export function App({
       ctrlDragFillDisposable.dispose()
       redactMenuDisposable.dispose()
       contextSubmenuReopenDisposable.dispose()
+      contextSubmenuSwitchDisposable.dispose()
       multiRowAutofitDisposable.dispose()
       cellContextMenuDisposable.dispose()
       formatPainterDisposable.dispose()
