@@ -1987,6 +1987,19 @@ export function planRowSplit(
         if (end - fit < 2) fit = end - 2
         if (start >= j && fit - start < 2) fit = start
       }
+      // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a
+      // hyphenated line, in a cell as in the body (MS-DOCX 2.3.8): the line
+      // moves on, and the orphan rule then judges what stays behind. Word's
+      // print PDF of a journal manuscript moves a whole abstract row (2 lines of room, the
+      // second ending "fol-") to the next page.
+      if (fit > j && fit < c.lines.length && c.hyphenEnd?.[fit - 1]) {
+        while (fit > j && c.hyphenEnd[fit - 1]) fit--
+        if (widow && fit > j && c.paraOf[fit - 1] === c.paraOf[fit]) {
+          let start = fit
+          while (start > 0 && c.paraOf[start - 1] === c.paraOf[fit]) start--
+          if (start >= j && fit - start < 2) fit = start
+        }
+      }
       // a forced cut (a page-break-before paragraph inside a cell) splits at
       // the first line at or below it, ahead of the widow logic: the
       // instruction demands a page there regardless of what fits. It only ever
@@ -2130,7 +2143,9 @@ function firstLegalCut(
     if (c.lines.length === 0) continue
     let n = 0
     while (n < c.lines.length && c.paraOf[n] === c.paraOf[0]) n++
-    const keep = !widow ? 1 : n >= 4 ? 2 : n
+    let keep = !widow ? 1 : n >= 4 ? 2 : n
+    // no fragment ends on a hyphenated line (useWord2013TrackBottomHyphenation)
+    while (keep < n && c.hyphenEnd?.[keep - 1]) keep++
     const after = keep === n && n < c.lines.length ? childAfter(c, c.childOf[n - 1]) : 0
     cut = Math.max(cut, c.lines[keep - 1][1] + after)
   }
@@ -2350,8 +2365,20 @@ function _placeTable(
         }
         turnedForMinH = true
       }
+      // a can't-split row taller than a page cannot stay whole anywhere: Word
+      // moves it to a new page when it starts below text and splits it where
+      // that page ends; an exact row has no cut points and stays atomic
+      const tallCantSplit = !!row.cantSplit && row.height > contentH + 0.01
+      if (tallCantSplit && !pageEmpty() && !turnedForMinH) {
+        if (turnBeforeRow(ri, repeatH)) {
+          ri = -1
+          continue
+        }
+        turnedForMinH = true
+      }
+      const splittable = !row.cantSplit || tallCantSplit
       const keepWhole = row.isHeader && ri < leadHeaderRows && row.height <= contentH + 0.01
-      if (row.cells && !row.cantSplit && !keepWhole && onRowSplit) {
+      if (row.cells && splittable && !keepWhole && onRowSplit) {
         let firstFragment = true
         const turn = (placed: number, y: number) => {
           // the notes ride the first fragment (the references sit in the row head)
@@ -2384,12 +2411,12 @@ function _placeTable(
           continue
         }
       }
-      let cuts = !row.cantSplit && !keepWhole && row.cutYs ? [...row.cutYs] : []
+      let cuts = splittable && !keepWhole && row.cutYs ? [...row.cutYs] : []
       let segTurns = 0
       let lastTurnPrev = 0
       // an authored break among the cuts turns the page even when the segment
       // would fit (a single-cell row has no cell boxes, so this is its only path)
-      const forced = !row.cantSplit && !keepWhole ? (row.forcedCuts ?? []) : []
+      const forced = splittable && !keepWhole ? (row.forcedCuts ?? []) : []
       const placeSegments = (bounds: number[]) => {
         let prev = 0
         for (const cut of bounds) {
@@ -2438,7 +2465,7 @@ function _placeTable(
       // rows keep the fill glued to the last segment: a clipped fill would desync
       // bookkeeping from DOM height, leaking shading/empty rows past the page edge.
       if (row.height > contentH + 0.01) {
-        if (!row.cantSplit && contentEnd > contentH) {
+        if (splittable && contentEnd > contentH) {
           // A fixed-height row can be taller than a page while containing only one
           // text band, so DOM line sampling may provide too few natural cuts. Keep
           // every segment page-sized; natural inter-band cuts remain preferred and
@@ -2536,6 +2563,17 @@ function noteBandHeights(block: BlockBox, lineBoxes: LineBox[]): Float64Array | 
 export function keepDemandLines(widowOn: boolean, nLines: number): number {
   if (!widowOn) return 1
   return nLines <= 3 ? nLines : 2
+}
+
+/**
+ * The first line of the next page when the page may not end in a hyphenated
+ * line: lines move on until the last one left ends in a whole word; -1 (move
+ * the paragraph) when fewer than `minKeep` lines would stay behind.
+ */
+export function bottomLineWhole(lineBoxes: LineBox[], splitLine: number, minKeep: number): number {
+  let split = splitLine
+  while (split > 0 && lineBoxes[split - 1].hyphenEnd) split--
+  return split >= minKeep ? split : -1
 }
 
 function _placeParaBlock(
@@ -2722,6 +2760,14 @@ function _placeParaBlock(
   } else {
     // only 1 line: push the whole paragraph
     splitLine = -1
+  }
+
+  // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a hyphenated
+  // word: the line moves on with the rest of the paragraph, under the same
+  // orphan minimum (a manuscript's Word print PDF: 8 pages leave that line's room empty,
+  // none of 32 ends in a hyphen)
+  if (splitLine > 0 && lineBoxes[splitLine - 1].hyphenEnd) {
+    splitLine = bottomLineWhole(lineBoxes, splitLine, widowOn ? 2 : 1)
   }
 
   // equal-width column seam: the mixed-column painter places blocks whole into

@@ -365,7 +365,7 @@ export const strings = {
       '助手自己拉起 selfoffice mcp，不需要在这里开任何开关，SelfOffice 也不用开着。功能与 CLI 完全相同。',
     intgMcpHttpTitle: '本地 HTTP 服务',
     intgMcpHttpDesc:
-      '在 SelfOffice 内运行，助手通过网址连接，可以看着它在 Word 编辑器里逐步生成。需要 SelfOffice 保持打开；目前只支持 Word。',
+      '在 SelfOffice 内运行，助手通过网址连接，可以看着它在 Word、PowerPoint 或 Excel 编辑器里逐步生成。需要 SelfOffice 保持打开。',
     intgMcpHttpAdvanced: '高级：其他地址与日志',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: '在终端运行一次：',
@@ -939,7 +939,7 @@ export const strings = {
       'The assistant launches selfoffice mcp itself: nothing to switch on here, and SelfOffice does not need to be open. Same features as the CLI.',
     intgMcpHttpTitle: 'Local HTTP server',
     intgMcpHttpDesc:
-      'Runs inside SelfOffice; the assistant connects to a URL and you can watch it build the document step by step in the Word editor. SelfOffice must stay open; Word documents only for now.',
+      'Runs inside SelfOffice; the assistant connects to a URL and you can watch it build the document step by step in the Word, PowerPoint or Excel editor. SelfOffice must stay open.',
     intgMcpHttpAdvanced: 'Advanced: other endpoints and log',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Run this once in a terminal:',
@@ -1521,7 +1521,7 @@ export const strings = {
       'Trợ lý sẽ tự khởi chạy selfoffice mcp: không cần bật gì ở đây và SelfOffice không cần phải mở. Có đầy đủ tính năng tương tự CLI.',
     intgMcpHttpTitle: 'Máy chủ HTTP cục bộ',
     intgMcpHttpDesc:
-      'Chạy bên trong SelfOffice; trợ lý kết nối với một URL và bạn có thể theo dõi nó tạo tài liệu từng bước trong trình chỉnh sửa Word. SelfOffice phải luôn mở; hiện tại chỉ hỗ trợ tài liệu Word.',
+      'Chạy bên trong SelfOffice; trợ lý kết nối với một URL và bạn có thể theo dõi nó tạo tài liệu từng bước trong trình chỉnh sửa Word, PowerPoint hoặc Excel. SelfOffice phải luôn mở.',
     intgMcpHttpAdvanced: 'Nâng cao: các điểm cuối khác và nhật ký',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Chạy lệnh này một lần trong terminal:',
@@ -2107,7 +2107,7 @@ export const strings = {
       'Asistan selfoffice mcp’yi kendisi başlatır: burada açılacak bir şey yoktur ve SelfOffice’in açık olması gerekmez. CLI ile aynı özellikler.',
     intgMcpHttpTitle: 'Yerel HTTP sunucusu',
     intgMcpHttpDesc:
-      'SelfOffice içinde çalışır; asistan bir URL’ye bağlanır ve belgeyi Word düzenleyicisinde adım adım oluşturmasını izleyebilirsiniz. SelfOffice açık kalmalıdır; şimdilik yalnızca Word belgeleri.',
+      'SelfOffice içinde çalışır; asistan bir URL’ye bağlanır ve belgeyi Word, PowerPoint veya Excel düzenleyicisinde adım adım oluşturmasını izleyebilirsiniz. SelfOffice açık kalmalıdır.',
     intgMcpHttpAdvanced: 'Gelişmiş: diğer uç noktalar ve günlük',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Bunu bir terminalde bir kez çalıştırın:',
@@ -2703,7 +2703,7 @@ export const strings = {
       'Az asszisztens maga indítja a selfoffice mcp parancsot: itt nincs semmi bekapcsolnivaló, és nem kell, hogy a SelfOffice nyitva legyen. Ugyanazok a funkciók, mint a CLI-nél.',
     intgMcpHttpTitle: 'Helyi HTTP-kiszolgáló',
     intgMcpHttpDesc:
-      'A SelfOffice-on belül fut; az asszisztens egy URL-hez csatlakozik, te pedig lépésről lépésre nézheted, ahogy elkészíti a dokumentumot a Word-szerkesztőben. A SelfOffice-nak nyitva kell maradnia; egyelőre csak Word-dokumentumokhoz működik.',
+      'A SelfOffice-on belül fut; az asszisztens egy URL-hez csatlakozik, te pedig lépésről lépésre nézheted, ahogy elkészíti a dokumentumot a Word-, PowerPoint- vagy Excel-szerkesztőben. A SelfOffice-nak nyitva kell maradnia.',
     intgMcpHttpAdvanced: 'Speciális: egyéb végpontok és a napló',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Futtasd egyszer egy terminálban:',
@@ -3304,7 +3304,7 @@ export const strings = {
       'アシスタントが selfoffice mcp を自分で起動します。ここで何かをオンにする必要はなく、SelfOffice を開いておく必要もありません。機能は CLI と同じです。',
     intgMcpHttpTitle: 'ローカル HTTP サーバー',
     intgMcpHttpDesc:
-      'SelfOffice 内で動作し、アシスタントは URL で接続します。Word エディター上で文書が段階的に生成される様子を見られます。SelfOffice を開いたままにする必要があり、現時点では Word のみ対応です。',
+      'SelfOffice 内で動作し、アシスタントは URL で接続します。Word、PowerPoint、Excel のエディター上で文書が段階的に生成される様子を見られます。SelfOffice を開いたままにする必要があります。',
     intgMcpHttpAdvanced: '詳細：その他のエンドポイントとログ',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'ターミナルで一度だけ実行します：',
@@ -3892,7 +3892,7 @@ export const strings = {
       '어시스턴트가 selfoffice mcp를 직접 실행합니다. 여기서 켤 것이 없고 SelfOffice가 열려 있을 필요도 없습니다. 기능은 CLI와 같습니다.',
     intgMcpHttpTitle: '로컬 HTTP 서버',
     intgMcpHttpDesc:
-      'SelfOffice 안에서 실행되며 어시스턴트가 URL로 연결합니다. Word 편집기에서 문서가 단계별로 만들어지는 과정을 볼 수 있습니다. SelfOffice를 열어 두어야 하며 현재는 Word만 지원합니다.',
+      'SelfOffice 안에서 실행되며 어시스턴트가 URL로 연결합니다. Word, PowerPoint, Excel 편집기에서 문서가 단계별로 만들어지는 과정을 볼 수 있습니다. SelfOffice를 열어 두어야 합니다.',
     intgMcpHttpAdvanced: '고급: 기타 주소와 로그',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: '터미널에서 한 번만 실행하세요:',
@@ -4492,7 +4492,7 @@ export const strings = {
       'L’assistant lance lui-même selfoffice mcp : rien à activer ici, et SelfOffice n’a pas besoin d’être ouvert. Mêmes fonctions que la CLI.',
     intgMcpHttpTitle: 'Serveur HTTP local',
     intgMcpHttpDesc:
-      'Tourne dans SelfOffice ; l’assistant se connecte à une URL et vous voyez le document se construire pas à pas dans l’éditeur Word. SelfOffice doit rester ouvert ; documents Word uniquement pour l’instant.',
+      'Tourne dans SelfOffice ; l’assistant se connecte à une URL et vous voyez le document se construire pas à pas dans l’éditeur Word, PowerPoint ou Excel. SelfOffice doit rester ouvert.',
     intgMcpHttpAdvanced: 'Avancé : autres adresses et journal',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Exécutez ceci une fois dans un terminal :',
@@ -5102,7 +5102,7 @@ export const strings = {
       'Der Assistent startet selfoffice mcp selbst: hier ist nichts einzuschalten, und SelfOffice muss nicht geöffnet sein. Gleicher Funktionsumfang wie die CLI.',
     intgMcpHttpTitle: 'Lokaler HTTP-Server',
     intgMcpHttpDesc:
-      'Läuft in SelfOffice; der Assistent verbindet sich über eine URL, und Sie sehen im Word-Editor zu, wie das Dokument Schritt für Schritt entsteht. SelfOffice muss geöffnet bleiben; derzeit nur Word-Dokumente.',
+      'Läuft in SelfOffice; der Assistent verbindet sich über eine URL, und Sie sehen im Word-, PowerPoint- oder Excel-Editor zu, wie das Dokument Schritt für Schritt entsteht. SelfOffice muss geöffnet bleiben.',
     intgMcpHttpAdvanced: 'Erweitert: weitere Adressen und Protokoll',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Einmal im Terminal ausführen:',
@@ -5705,7 +5705,7 @@ export const strings = {
       'El asistente lanza selfoffice mcp por sí mismo: nada que activar aquí, y SelfOffice no necesita estar abierto. Mismas funciones que la CLI.',
     intgMcpHttpTitle: 'Servidor HTTP local',
     intgMcpHttpDesc:
-      'Se ejecuta dentro de SelfOffice; el asistente se conecta a una URL y puedes ver cómo construye el documento paso a paso en el editor de Word. SelfOffice debe permanecer abierto; por ahora solo documentos Word.',
+      'Se ejecuta dentro de SelfOffice; el asistente se conecta a una URL y puedes ver cómo construye el documento paso a paso en el editor de Word, PowerPoint o Excel. SelfOffice debe permanecer abierto.',
     intgMcpHttpAdvanced: 'Avanzado: otras direcciones y registro',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Ejecuta esto una vez en una terminal:',
@@ -6293,7 +6293,7 @@ export const strings = {
       'ผู้ช่วยจะเรียก selfoffice mcp ขึ้นมาเอง ไม่ต้องเปิดสวิตช์ใดที่นี่ และไม่ต้องเปิด SelfOffice ไว้ ความสามารถเหมือน CLI ทุกประการ',
     intgMcpHttpTitle: 'เซิร์ฟเวอร์ HTTP ในเครื่อง',
     intgMcpHttpDesc:
-      'ทำงานอยู่ใน SelfOffice ผู้ช่วยเชื่อมต่อผ่าน URL และคุณจะเห็นเอกสารค่อย ๆ ถูกสร้างขึ้นในตัวแก้ไข Word ต้องเปิด SelfOffice ไว้ตลอด ปัจจุบันรองรับเฉพาะ Word',
+      'ทำงานอยู่ใน SelfOffice ผู้ช่วยเชื่อมต่อผ่าน URL และคุณจะเห็นเอกสารค่อย ๆ ถูกสร้างขึ้นในตัวแก้ไข Word, PowerPoint หรือ Excel ต้องเปิด SelfOffice ไว้ตลอด',
     intgMcpHttpAdvanced: 'ขั้นสูง: ที่อยู่อื่นและบันทึก',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'รันคำสั่งนี้ครั้งเดียวในเทอร์มินัล:',
@@ -6884,7 +6884,7 @@ export const strings = {
       'Asisten menjalankan selfoffice mcp sendiri: tidak ada yang perlu dinyalakan di sini, dan SelfOffice tidak perlu terbuka. Fitur sama dengan CLI.',
     intgMcpHttpTitle: 'Server HTTP lokal',
     intgMcpHttpDesc:
-      'Berjalan di dalam SelfOffice; asisten terhubung lewat URL dan Anda bisa melihat dokumen dibangun langkah demi langkah di editor Word. SelfOffice harus tetap terbuka; untuk saat ini hanya dokumen Word.',
+      'Berjalan di dalam SelfOffice; asisten terhubung lewat URL dan Anda bisa melihat dokumen dibangun langkah demi langkah di editor Word, PowerPoint, atau Excel. SelfOffice harus tetap terbuka.',
     intgMcpHttpAdvanced: 'Lanjutan: alamat lain dan log',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Jalankan ini sekali di terminal:',
@@ -7477,7 +7477,7 @@ export const strings = {
       'Ассистент сам запускает selfoffice mcp: здесь ничего включать не нужно, и SelfOffice не обязан быть открыт. Те же возможности, что у CLI.',
     intgMcpHttpTitle: 'Локальный HTTP-сервер',
     intgMcpHttpDesc:
-      'Работает внутри SelfOffice; ассистент подключается по URL, и вы видите, как документ шаг за шагом собирается в редакторе Word. SelfOffice должен оставаться открытым; пока только документы Word.',
+      'Работает внутри SelfOffice; ассистент подключается по URL, и вы видите, как документ шаг за шагом собирается в редакторе Word, PowerPoint или Excel. SelfOffice должен оставаться открытым.',
     intgMcpHttpAdvanced: 'Дополнительно: другие адреса и журнал',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Выполните один раз в терминале:',
@@ -8070,7 +8070,7 @@ export const strings = {
       'يشغّل المساعد selfoffice mcp بنفسه: لا شيء لتفعيله هنا، ولا يلزم أن يكون SelfOffice مفتوحًا. نفس إمكانات CLI.',
     intgMcpHttpTitle: 'خادم HTTP محلي',
     intgMcpHttpDesc:
-      'يعمل داخل SelfOffice؛ يتصل المساعد عبر عنوان URL ويمكنك مشاهدة المستند يُبنى خطوة بخطوة في محرر Word. يجب أن يبقى SelfOffice مفتوحًا؛ مستندات Word فقط حاليًا.',
+      'يعمل داخل SelfOffice؛ يتصل المساعد عبر عنوان URL ويمكنك مشاهدة المستند يُبنى خطوة بخطوة في محرر Word أو PowerPoint أو Excel. يجب أن يبقى SelfOffice مفتوحًا.',
     intgMcpHttpAdvanced: 'متقدم: عناوين أخرى والسجل',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'شغّل هذا مرة واحدة في الطرفية:',
@@ -8657,7 +8657,7 @@ export const strings = {
       'O assistente inicia o selfoffice mcp sozinho: nada para ligar aqui, e o SelfOffice não precisa estar aberto. Mesmos recursos da CLI.',
     intgMcpHttpTitle: 'Servidor HTTP local',
     intgMcpHttpDesc:
-      'Roda dentro do SelfOffice; o assistente conecta por URL e você acompanha o documento sendo montado passo a passo no editor Word. O SelfOffice precisa ficar aberto; por enquanto só documentos Word.',
+      'Roda dentro do SelfOffice; o assistente conecta por URL e você acompanha o documento sendo montado passo a passo no editor Word, PowerPoint ou Excel. O SelfOffice precisa ficar aberto.',
     intgMcpHttpAdvanced: 'Avançado: outros endereços e log',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Execute isto uma vez no terminal:',
@@ -9250,7 +9250,7 @@ export const strings = {
       'L’assistente avvia selfoffice mcp da sé: niente da attivare qui, e SelfOffice non deve essere aperto. Stesse funzioni della CLI.',
     intgMcpHttpTitle: 'Server HTTP locale',
     intgMcpHttpDesc:
-      'Gira dentro SelfOffice; l’assistente si collega a un URL e puoi vedere il documento prendere forma passo dopo passo nell’editor Word. SelfOffice deve restare aperto; per ora solo documenti Word.',
+      'Gira dentro SelfOffice; l’assistente si collega a un URL e puoi vedere il documento prendere forma passo dopo passo nell’editor Word, PowerPoint o Excel. SelfOffice deve restare aperto.',
     intgMcpHttpAdvanced: 'Avanzato: altri indirizzi e registro',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Esegui questo una volta nel terminale:',
@@ -9839,7 +9839,7 @@ export const strings = {
       'Asystent sam uruchamia selfoffice mcp: nic tu nie trzeba włączać, a SelfOffice nie musi być otwarty. Te same funkcje co CLI.',
     intgMcpHttpTitle: 'Lokalny serwer HTTP',
     intgMcpHttpDesc:
-      'Działa wewnątrz SelfOffice; asystent łączy się przez URL, a Ty widzisz, jak dokument powstaje krok po kroku w edytorze Word. SelfOffice musi pozostać otwarty; na razie tylko dokumenty Word.',
+      'Działa wewnątrz SelfOffice; asystent łączy się przez URL, a Ty widzisz, jak dokument powstaje krok po kroku w edytorze Word, PowerPoint lub Excel. SelfOffice musi pozostać otwarty.',
     intgMcpHttpAdvanced: 'Zaawansowane: inne adresy i dziennik',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Uruchom to raz w terminalu:',
@@ -10362,7 +10362,7 @@ export const strings = {
       'Asistent spustí selfoffice mcp sám: tady není co zapínat a SelfOffice nemusí být otevřený. Stejné funkce jako CLI.',
     intgMcpHttpTitle: 'Místní HTTP server',
     intgMcpHttpDesc:
-      'Běží uvnitř SelfOffice; asistent se připojí přes URL a v editoru Word sledujete, jak dokument krok za krokem vzniká. SelfOffice musí zůstat otevřený; zatím jen dokumenty Word.',
+      'Běží uvnitř SelfOffice; asistent se připojí přes URL a v editoru Word, PowerPoint nebo Excel sledujete, jak dokument krok za krokem vzniká. SelfOffice musí zůstat otevřený.',
     intgMcpHttpAdvanced: 'Pokročilé: další adresy a protokol',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Spusťte jednou v terminálu:',
@@ -11011,7 +11011,7 @@ export const strings = {
       'De assistent start selfoffice mcp zelf: hier hoeft niets aan, en SelfOffice hoeft niet open te staan. Dezelfde functies als de CLI.',
     intgMcpHttpTitle: 'Lokale HTTP-server',
     intgMcpHttpDesc:
-      'Draait in SelfOffice; de assistent verbindt via een URL en je ziet het document stap voor stap ontstaan in de Word-editor. SelfOffice moet open blijven; voorlopig alleen Word-documenten.',
+      'Draait in SelfOffice; de assistent verbindt via een URL en je ziet het document stap voor stap ontstaan in de Word-, PowerPoint- of Excel-editor. SelfOffice moet open blijven.',
     intgMcpHttpAdvanced: 'Geavanceerd: andere adressen en logboek',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Voer dit één keer uit in een terminal:',
@@ -11600,7 +11600,7 @@ export const strings = {
       'Pembantu melancarkan selfoffice mcp sendiri: tiada apa yang perlu dihidupkan di sini, dan SelfOffice tidak perlu dibuka. Ciri sama seperti CLI.',
     intgMcpHttpTitle: 'Pelayan HTTP tempatan',
     intgMcpHttpDesc:
-      'Berjalan di dalam SelfOffice; pembantu menyambung melalui URL dan anda boleh melihat dokumen dibina langkah demi langkah dalam editor Word. SelfOffice mesti kekal dibuka; buat masa ini dokumen Word sahaja.',
+      'Berjalan di dalam SelfOffice; pembantu menyambung melalui URL dan anda boleh melihat dokumen dibina langkah demi langkah dalam editor Word, PowerPoint atau Excel. SelfOffice mesti kekal dibuka.',
     intgMcpHttpAdvanced: 'Lanjutan: alamat lain dan log',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'Jalankan ini sekali dalam terminal:',
@@ -12179,7 +12179,7 @@ export const strings = {
       'העוזר מפעיל את selfoffice mcp בעצמו: אין מה להפעיל כאן, ו‑SelfOffice לא חייב להיות פתוח. אותן יכולות כמו ב‑CLI.',
     intgMcpHttpTitle: 'שרת HTTP מקומי',
     intgMcpHttpDesc:
-      'פועל בתוך SelfOffice; העוזר מתחבר דרך כתובת URL ואפשר לראות את המסמך נבנה צעד אחר צעד בעורך Word. SelfOffice חייב להישאר פתוח; בשלב זה מסמכי Word בלבד.',
+      'פועל בתוך SelfOffice; העוזר מתחבר דרך כתובת URL ואפשר לראות את המסמך נבנה צעד אחר צעד בעורך Word, PowerPoint או Excel. SelfOffice חייב להישאר פתוח.',
     intgMcpHttpAdvanced: 'מתקדם: כתובות נוספות ויומן',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'הריצו זאת פעם אחת בטרמינל:',
@@ -12757,7 +12757,7 @@ export const strings = {
       'सहायक खुद selfoffice mcp चलाता है: यहाँ कुछ चालू करने की ज़रूरत नहीं, और SelfOffice खुला होना भी ज़रूरी नहीं। सुविधाएँ CLI जैसी ही।',
     intgMcpHttpTitle: 'स्थानीय HTTP सर्वर',
     intgMcpHttpDesc:
-      'SelfOffice के अंदर चलता है; सहायक URL से जुड़ता है और आप Word संपादक में दस्तावेज़ को चरण-दर-चरण बनते देख सकते हैं। SelfOffice खुला रहना चाहिए; अभी केवल Word दस्तावेज़।',
+      'SelfOffice के अंदर चलता है; सहायक URL से जुड़ता है और आप Word, PowerPoint या Excel संपादक में दस्तावेज़ को चरण-दर-चरण बनते देख सकते हैं। SelfOffice खुला रहना चाहिए।',
     intgMcpHttpAdvanced: 'उन्नत: अन्य पते और लॉग',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: 'टर्मिनल में इसे एक बार चलाएँ:',
@@ -13324,7 +13324,7 @@ export const strings = {
       '助理自己啟動 selfoffice mcp，不需要在這裡開任何開關，SelfOffice 也不用開著。功能與 CLI 完全相同。',
     intgMcpHttpTitle: '本機 HTTP 服務',
     intgMcpHttpDesc:
-      '在 SelfOffice 內執行，助理透過網址連線，可以看著它在 Word 編輯器裡逐步產生。需要 SelfOffice 保持開啟；目前只支援 Word。',
+      '在 SelfOffice 內執行，助理透過網址連線，可以看著它在 Word、PowerPoint 或 Excel 編輯器裡逐步產生。需要 SelfOffice 保持開啟。',
     intgMcpHttpAdvanced: '進階：其他位址與記錄',
     intgMcpClaudeTitle: 'Claude Code',
     intgMcpClaudeDesc: '在終端機執行一次：',

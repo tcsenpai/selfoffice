@@ -7262,9 +7262,48 @@ th[data-rev-fmt] {
   display: none;
 }
 
-/* pictures drag-move from anywhere on their body (Word parity) */
+/* floating pictures drag-move from anywhere on their body (Word parity); an
+   in-line picture moves like a character, under the plain arrow */
 .doc-protected[data-doc-protected='image'] .doc-img-wrap {
   cursor: grab;
+}
+
+.doc-protected[data-doc-protected='image']:not([class*='img-wrap-']):not(.doc-img-float)
+  .doc-img-wrap {
+  cursor: default;
+}
+
+/* where a dragged in-line picture goes: an insertion bar between blocks */
+.doc-inline-move-bar {
+  position: fixed;
+  z-index: 1000;
+  height: 2px;
+  background: var(--word-blue);
+  pointer-events: none;
+}
+
+/* over a line of text: a solid insertion cursor twice the caret's width, as in Word */
+.doc-inline-move-caret {
+  width: 2px;
+}
+
+/* the dragged in-line picture's faded copy under the pointer */
+.doc-inline-move-ghost {
+  position: fixed;
+  z-index: 999;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+body.docs-inline-pic-moving,
+body.docs-inline-pic-moving * {
+  cursor: default !important;
+}
+
+/* Option-drag (Ctrl on Windows) drops a copy */
+body.docs-inline-pic-copy,
+body.docs-inline-pic-copy * {
+  cursor: copy !important;
 }
 
 body.docs-crop-active .doc-protected[data-doc-protected='image'] .doc-img-wrap {
@@ -14320,6 +14359,12 @@ body.docs-crop-active
    the .story-dim ranges) */
 .view-story .story-dim {
   opacity: 0.25;
+}
+
+/* Focus lifts its dim once a press in the editor becomes a drag, so the text
+   being selected shows (story-view.ts props.attributes) */
+.view-story .story-lifted .story-dim {
+  opacity: 1;
 }
 
 /* ---- Web Layout: document fills the window width, no page chrome ---- */

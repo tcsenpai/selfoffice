@@ -82,6 +82,7 @@ export {
   bookmarkNamesOf,
   EMPTY_EA_THEME_FONT,
   mergeStyleBorders,
+  rawPPrOf,
   shdPatternDisplay,
   themeLangEaSlotFont,
 } from './parse-props'
@@ -478,6 +479,7 @@ export {
   type RevisionResolution,
   type RevisionXmlFilter,
   type RevisionXmlMode,
+  type CellParagraphPropertiesPatch,
   type RevisionXmlResult,
   type RevisionXmlType,
   type TrackedChangeRecord,
