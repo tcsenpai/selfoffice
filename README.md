@@ -20,8 +20,6 @@ file is never changed. Pictures, tables, formulas, number formats, fills and
 layout carry over. What each format keeps and drops is in [Legacy files open
 as converted copies](#legacy-files-open-as-converted-copies).
 
-<img src="docs/assets/readme/legacy-formats-motion.webp" alt="Time-lapse of SelfOffice opening three files of a fictional 2004 annual report: a six-slide .ppt paged through in Slides, a .doc with a cover picture and a shaded table scrolled in Docs, and an .xls sales table with totals in Sheets; then one slide shown side by side, the original .ppt in PowerPoint next to the converted deck in SelfOffice" width="100%">
-
 ## Why SelfOffice
 
 - **Open source**, Apache-2.0, built in the open on GitHub.
