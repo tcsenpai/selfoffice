@@ -8,7 +8,6 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
-  statSync,
   rmSync,
   statSync,
   symlinkSync,
