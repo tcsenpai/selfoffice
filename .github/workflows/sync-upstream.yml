@@ -24,6 +24,10 @@ jobs:
   sync:
     if: github.repository == 'tcsenpai/selfoffice'
     runs-on: ubuntu-latest
+    env:
+      # the job adds an `upstream` remote; without this gh resolves the repo to genspark-ai/genoffice
+      # (labels 403, and `gh pr list` checks the wrong repo)
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,9 +72,12 @@ jobs:
 
           BRANCH="selfoffice/sync-upstream-$(date -u +%Y%m%d-%H%M)"
           git checkout -q -b "$BRANCH"
-          # a first run, or a sync PR that was squashed: make the previous mirror commit an
-          # ancestor without touching the tree
-          if ! git merge-base --is-ancestor "$PREV" HEAD; then
+          # a first run, or a sync PR that was squashed: no mirror commit is in our history, so
+          # make the previous one an ancestor without touching the tree. Not when an older mirror
+          # commit already is the merge base: the mirror commits after it still carry upstream
+          # changes we have not merged, and an `ours` merge would silently drop them.
+          BASE=$(git merge-base HEAD "$MIRROR" || true)
+          if ! git log -1 --format=%s "${BASE:-$MIRROR}" | grep -q '^mirror: '; then
             git merge --quiet -s ours -m "build: record rebranded upstream base" "$PREV"
           fi
 

@@ -51,10 +51,13 @@ git fetch upstream main && git fetch origin
 git checkout -b selfoffice/sync-upstream-manual origin/main
 
 # 1. refresh the mirror (uses origin/upstream-rebranded as the previous tip, or bootstraps)
-tip=$(tools/mirror-upstream.sh upstream/main)
+tip=$(tools/mirror-upstream.sh upstream/main)   # macOS: /opt/homebrew/bin/bash tools/mirror-upstream.sh
 prev=$(git rev-parse "$tip^1")
-# first run / squashed sync PR: make the previous mirror commit an ancestor, tree untouched
-git merge-base --is-ancestor "$prev" HEAD || git merge -s ours -m "build: record rebranded upstream base" "$prev"
+# first run / squashed sync PR (no mirror commit in our history): make the previous mirror commit an
+# ancestor, tree untouched. NOT when an older mirror commit is already the merge base: `-s ours` would
+# drop the upstream changes between that base and $prev.
+git log -1 --format=%s "$(git merge-base HEAD "$tip")" | grep -q '^mirror: ' \
+  || git merge -s ours -m "build: record rebranded upstream base" "$prev"
 
 # 2. merge
 git merge --no-commit --no-ff "$tip"
