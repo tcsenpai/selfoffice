@@ -10,7 +10,7 @@
 
 ## 語言
 
-- 設定中提供 **22 種介面語言**：English、简体中文、日本語、한국어、Français、Deutsch、Español、ไทย、Bahasa Indonesia、Русский、العربية、Português、Italiano、Polski、Čeština、Nederlands、Bahasa Melayu、עברית、हिन्दी、繁體中文、Tiếng Việt、Türkçe。
+- 設定中提供 **23 種介面語言**：English、简体中文、日本語、한국어、Français、Deutsch、Español、ไทย、Bahasa Indonesia、Русский、العربية、Português、Italiano、Polski、Čeština、Nederlands、Bahasa Melayu、עברית、हिन्दी、繁體中文、Tiếng Việt、Türkçe、Magyar。
 - 切換後立即生效並會保留；原生選單列也會隨語言重建。
 
 ## 主題
@@ -22,6 +22,7 @@
 - **AI 側邊欄位置**（左或右）、**AI 面板文字大小**與**AI 對話拼字檢查**。
 - **在新文件中開啟 AI 面板** —— 關閉，新文件開始時面板是收合的，點一下就能取用。
 - **所有文件自動儲存** 會讓每個編輯器預設開啟自動儲存；單一視窗仍然可以關閉。
+- **排除的資料夾** —— 其下的檔案不會進入最近清單、搜尋與工作階段還原。
 - **預設儲存位置**搭配**變更**按鈕，以及**設為 Office 文件預設程式**，讓 .docx / .xlsx / .pptx 由 SelfOffice 開啟。
 
 ## 生圖、媒體與搜尋

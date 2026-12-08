@@ -54,6 +54,7 @@ export const IPC_CHANNELS = {
   /** Open explicit paths (chat attachments) as merge-source sessions — no dialog */
   openWorkbooksForMerge: 'workbook:open-for-merge',
   readWorkbookRange: 'workbook:read-range',
+  filterWorkbookRows: 'workbook:filter-rows',
   readWorkbookFormulas: 'workbook:read-formulas',
   /** Sidecar-side Find over the file's chunk index (streamed workbooks) */
   findWorkbookCells: 'workbook:find-cells',
@@ -65,6 +66,10 @@ export const IPC_CHANNELS = {
   /// Re-open an already-known path through the normal open path (the same
   /// pipeline selectWorkbook runs), for recovering from a sidecar crash.
   reopenWorkbook: 'workbook:reopen',
+  /// How far a delimited import (a .csv/.tsv opened as a workbook) is
+  importProgress: 'workbook:import-progress',
+  /// Stop the delimited import that is running for this tab
+  cancelImport: 'workbook:cancel-import',
   readWorkbookRowOutline: 'workbook:read-row-outline',
   recalcWorkbook: 'workbook:recalc',
   listExternalLinks: 'workbook:list-external-links',
@@ -147,4 +152,7 @@ export const IPC_CHANNELS = {
   filesAddPastedImage: 'sheets:files-add-pasted-image',
   filesRead: 'sheets:files-read',
   filesReadImage: 'sheets:files-read-image',
+  /** Windows clipboard helper: append the copied range's EMF rendering */
+  appendCopyEmf: 'sheets:append-copy-emf',
+  copyEmfAvailable: 'sheets:copy-emf-available',
 } as const

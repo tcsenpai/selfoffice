@@ -12,6 +12,16 @@ own server.
 
 <p align="center"><img src="docs/assets/selfoffice-home.png" alt="SelfOffice home: Docs, Sheets, Slides, Markdown, HTML and PDF in one window" width="900"></p>
 
+## Legacy files: `.doc`, `.xls` and `.ppt` from the 2000s open too
+
+A Word 97–2003 `.doc`, an Excel `.xls` or a PowerPoint `.ppt` opens as a
+converted `.docx`, `.xlsx` or `.pptx` copy, made on your machine; the original
+file is never changed. Pictures, tables, formulas, number formats, fills and
+layout carry over. What each format keeps and drops is in [Legacy files open
+as converted copies](#legacy-files-open-as-converted-copies).
+
+<img src="docs/assets/readme/legacy-formats-motion.webp" alt="Time-lapse of SelfOffice opening three files of a fictional 2004 annual report: a six-slide .ppt paged through in Slides, a .doc with a cover picture and a shaded table scrolled in Docs, and an .xls sales table with totals in Sheets; then one slide shown side by side, the original .ppt in PowerPoint next to the converted deck in SelfOffice" width="100%">
+
 ## Why SelfOffice
 
 - **Open source**, Apache-2.0, built in the open on GitHub.
@@ -124,7 +134,7 @@ check its own work.
 ```bash
 selfoffice --version
 selfoffice info report.docx --json                  # headings and blocks; or sheets, slides, pages
-selfoffice convert report.md --to pdf               # md/html/docx/xlsx/pptx → pdf, pdf → docx/xlsx/pptx/md/html, odt/ods/odp → docx/xlsx/pptx and docx/xlsx/pptx → odt/ods/odp, doc/dot → docx, …
+selfoffice convert report.md --to pdf               # md/html/docx/xlsx/pptx → pdf, pdf → docx/xlsx/pptx/md/html, odt/ods/odp → docx/xlsx/pptx and docx/xlsx/pptx → odt/ods/odp, doc/dot → docx, ppt → pptx, …
 selfoffice create --type docx --from notes.md --out notes.docx
 selfoffice create --type xlsx --from table.json --out sales.xlsx   # "=SUM(B2:B9)" cells stay live formulas
 selfoffice docs read report.docx --range 0-9 --json # then `docs apply --ops edits.json` edits in place
@@ -169,11 +179,11 @@ tools, for assistants that cannot run a terminal or that you would rather not
 give one. There are two ways in, both shown with copy-ready snippets in
 **Settings → Integrations → MCP**:
 
-| Way                                    | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A · `selfoffice mcp`** (recommended) | A stdio server the assistant starts itself; SelfOffice does not need to be open. One tool per command (`info`, `convert`, `create_docx`, `create_xlsx`, `create_pptx`, `create_pdf`, `docs_read` / `docs_apply` / `docs_check`, `sheet_*`, `slides_*`, `render`, `guide`, `search`, `image`, `media`, `open`) plus the staged deck flow `deck_start` → `deck_page` → `deck_build` → `deck_replace`. Ops, specs and Markdown are passed inline, so a client without a file system still works. |
-| **B · Local HTTP server**              | Runs inside the SelfOffice app on `http://127.0.0.1:3093/mcp` (Streamable HTTP, with legacy SSE). Its tools drive a visible Word editor tab: `create_session`, `insert_content`, `replace_blocks`, `apply_ops`, `read_document`, `save_session`, and you watch the document take shape. Off by default; switch it on in the same settings pane.                                                                                                                                               |
-| **C · `selfoffice mcp --http`**        | The stdio tool set as a Streamable HTTP server for clients on other machines: a container, a sandbox, a shared box on your network. Files travel with the calls: `PUT /files/<name>` uploads one and returns a URL, every `file` parameter takes an http(s) URL, and a tool that writes a file hands it back as a download URL plus, when small, the bytes as an MCP resource. `--host 0.0.0.0` opens it to the network, `--token` protects it.                                               |
+| Way                                    | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A · `selfoffice mcp`** (recommended) | A stdio server the assistant starts itself; SelfOffice does not need to be open. One tool per command (`info`, `convert`, `create_docx`, `create_xlsx`, `create_pptx`, `create_pdf`, `docs_read` / `docs_apply` / `docs_check`, `sheet_*`, `slides_*`, `render`, `guide`, `search`, `image`, `media`, `open`) plus the staged deck flow `deck_start` → `deck_page` → `deck_build` → `deck_replace`. Ops, specs and Markdown are passed inline, so a client without a file system still works.                        |
+| **B · Local HTTP server**              | Runs inside the SelfOffice app on `http://127.0.0.1:3093/mcp` (Streamable HTTP, with legacy SSE). Its tools drive a visible Word editor tab: `create_session`, `insert_content`, `replace_blocks`, `apply_ops`, `read_document`, `save_session`, and you watch the document take shape. Off by default; switch it on in the same settings pane.                                                                                                                                                                      |
+| **C · `selfoffice mcp --http`**        | The stdio tool set as a Streamable HTTP server for clients on other machines: a container, a sandbox, a shared box on your network. Files travel with the calls: `PUT /files/<name>` uploads one and returns a URL, every `file` parameter takes an http(s) URL, and a tool that writes a file hands it back as a download URL plus, when small, the bytes as an MCP resource. `--host 0.0.0.0` opens it to the network; a bind outside loopback is refused unless `--token` is set — the tools read and write files |
 
 ```bash
 # Claude Code
@@ -267,13 +277,14 @@ copy and opens that copy; the original is never read again and never written.
 
 - Docs and Slides ask where to put the copy first (the sibling `.docx`/`.pptx`
   next to the original by default), so every later Save lands there. A `.ppt`
-  converts with its text as editable boxes in the original slide order and
-  size; shape geometry, images and text formatting are not carried over yet.
+  converts with its masters, shape geometry, fills, pictures and text
+  formatting, so the deck looks the way PowerPoint showed it; notes,
+  animations, transitions and hyperlinks are not carried over yet.
 - Sheets opens the converted workbook straight away and routes the first Save
   through Save As to a fresh `.xlsx`. `.csv` is the exception: it keeps its
   identity and Save writes values back to the `.csv`, as Excel does.
 - The conversion is one-way and can drop features the source format carries
-  but OOXML does not. `.doc` and `.hwp` show a confirmation
+  but OOXML does not. `.doc`, `.ppt` and `.hwp` show a confirmation
   dialog saying so; tick "Convert without asking next time" to skip it, and
   "Ask before converting legacy files" in Settings → General turns it back on.
 

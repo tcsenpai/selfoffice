@@ -43,6 +43,7 @@ import {
   fetchRemoteImage,
   readBodyCapped,
   writeJsonAtomic,
+  restrictFileToOwner,
 } from '@selfoffice/electron-utils'
 import {
   webSearchTool,
@@ -124,6 +125,9 @@ export function registerAiIpc(): void {
 
   ipcMain.handle('ai:get-settings', (): AiSettings => {
     const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(AI_SETTINGS_PATH(), {})
+    // heal the file mode of a settings file saved by an older build: BYOK keys
+    // are credentials and must not stay readable by other local accounts
+    restrictFileToOwner(AI_SETTINGS_PATH())
     const settings = resolveAiSettings(stored, defaultAiSettings())
     // a stored BYOK provider is honored when usable; half-filled configs fall back to claude-cli
     settings.provider = activeProvider(settings)
@@ -139,7 +143,7 @@ export function registerAiIpc(): void {
       console.warn('[ai] rejected invalid ai:set-settings payload')
       return
     }
-    writeJsonAtomic(AI_SETTINGS_PATH(), sanitized)
+    writeJsonAtomic(AI_SETTINGS_PATH(), sanitized, 0o600)
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send('ai:settings-changed')
   })
@@ -519,7 +523,7 @@ export function registerSlidesOnlyAiIpc(): void {
     'ai:save-sidecar',
     async (
       event,
-      data: { topic: string; styleSkill: string; createdAt: string },
+      data: { topic: string; styleSkill: string; createdAt: string; coreHook?: string },
     ): Promise<{ ok: boolean }> => {
       try {
         const session = sessions.get(event.sender.id)
@@ -530,6 +534,28 @@ export function registerSlidesOnlyAiIpc(): void {
         return { ok: true }
       } catch {
         return { ok: false }
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'ai:load-sidecar',
+    async (event): Promise<{ topic?: string; styleSkill: string; coreHook?: string } | null> => {
+      try {
+        const draftPath = sessions.get(event.sender.id)?.path
+        if (!draftPath || !/\.pptx$/i.test(draftPath)) return null
+        const raw: unknown = JSON.parse(
+          readFileSync(draftPath.replace(/\.pptx$/i, '.styleskill.json'), 'utf-8'),
+        )
+        const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+        if (typeof data.styleSkill !== 'string' || !data.styleSkill.trim()) return null
+        return {
+          styleSkill: data.styleSkill,
+          ...(typeof data.topic === 'string' ? { topic: data.topic } : {}),
+          ...(typeof data.coreHook === 'string' ? { coreHook: data.coreHook } : {}),
+        }
+      } catch {
+        return null
       }
     },
   )

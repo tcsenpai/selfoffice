@@ -20,22 +20,21 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
+import { runCopyEmfHelper } from './copy-emf-helper'
 import { refreshCsvDigest } from './csv-digest'
+import { ImportRegistry } from './import-registry'
 import { createServer } from 'node:http'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 
 import {
   app,
   BrowserWindow,
-  desktopCapturer,
   dialog,
   ipcMain,
   Menu,
   net,
-  screen,
   session as electronSession,
   shell,
-  systemPreferences,
   webContents,
   WebContentsView,
 } from 'electron'
@@ -56,12 +55,15 @@ import {
   appMenuLabels,
   appMenuTemplate,
   buildPrintableHtml,
+  captureScreenSource,
   configuredDefaultSaveDir,
   contextMenuLabels,
   fetchRemoteImage,
   installContextMenu,
   installNavigationGuard,
   isHeadlessMode,
+  setHiddenExport,
+  listScreenSources,
   printHtmlToPdf,
   safeExternalUrl,
   showOpenDialogWithMemory,
@@ -74,10 +76,13 @@ import {
   registerRendererScheme,
   rendererUrl,
   writeJsonAtomic,
+  restrictFileToOwner,
   recoveryCopyDiskNewer,
   configuredAuthorName,
   readLegacyImportSkip,
   writeLegacyImportSkip,
+  isBesideDocument,
+  sharedPathGrants,
 } from '@selfoffice/electron-utils'
 import { createMainProcessProxyDispatcher } from '@selfoffice/electron-utils/main-proxy'
 import { getOdfPreparer } from '@selfoffice/electron-utils/odf-hook'
@@ -106,16 +111,19 @@ import {
   type LegacyAiSettings,
 } from '@selfoffice/ai-provider'
 import { shutdownCodexAppServers } from '@selfoffice/ai-provider/codex-app-server'
+import { decodeCsvBuffer } from '@selfoffice/xlsx-gateway/gateway/csv-import'
+import type { CsvImportProgress } from '@selfoffice/xlsx-gateway/gateway/csv-import'
+import { delimitedImportLimit } from './csv-import-limit'
 import {
   csvToXlsxBufferForOpen,
-  decodeCsvBuffer,
   sheetCsvToXlsxBuffer,
-} from '@selfoffice/xlsx-gateway/gateway/csv-import'
+} from '@selfoffice/xlsx-gateway/gateway/csv-import-xlsx'
 import {
   webSearchTool,
   imageSearchTool,
   generateImageTool,
   localMediaRoots,
+  isLocalMediaPathAllowed,
 } from '@selfoffice/ai-search'
 import { parseFileToText } from '@selfoffice/file-parse'
 import type { CellEdit, SheetStructuralOps } from '@selfoffice/xlsx-gateway/gateway/xlsx-gateway'
@@ -182,12 +190,15 @@ import {
   workbookExportPdfRequestSchema,
   printerInfoSchema,
   workbookRangeRequestSchema,
+  workbookFilterRequestSchema,
+  workbookFilterResultSchema,
   workbookRangeResultSchema,
   workbookSaveEditsAbortSchema,
   workbookSaveEditsBeginSchema,
   saveEditsChunkArraySchema,
   workbookSaveEditsChunkSchema,
   workbookSaveRequestSchema,
+  copyEmfRequestSchema,
   workbookSlicerStateRequestSchema,
   workbookSlicerStateResultSchema,
   type WorkbookCreateDocumentResult,
@@ -487,6 +498,77 @@ const tMain = createI18n({
     csvKeepFormatMsg: 'CSV biçiminde kaydetmeye devam edilsin mi?',
     csvKeepFormatDetail:
       'CSV yalnızca tek bir sayfanın düz değerlerini korur — formüller, biçimlendirme ve ek sayfalar .csv dosyasına kaydedilmez.',
+  },
+  hu: {
+    filterSpreadsheets: 'Táblázatok',
+    filterXlsx: 'Excel-munkafüzetek',
+    filterXlsm: 'Makróbarát Excel-munkafüzetek',
+    odsImportMsg: 'Átalakítsuk ezt a .{ext} munkafüzetet?',
+    odsImportDetail:
+      'A SelfOffice .xlsx fájlokat szerkeszt, az ODF-et nem. Az értékek, képletek és dátumok átjönnek (a képletek Excel-szintaxisra íródnak át, és ami nem alakítható át biztonságosan, az megtartja jelenlegi eredményét). A képek, az egyesített cellák, az oszlopszélességek és a sormagasságok szintén átjönnek; más formázások, például a szegélyek, valamint a diagramok nem kerülnek át. Az eredeti fájl soha nem módosul; az átalakított másolat első mentéskor .xlsx formátumban kerül mentésre.',
+    odsImportConvertBtn: 'Átalakítás és megnyitás',
+    importSkipConfirm: 'Átalakítás a jövőben kérdezés nélkül',
+    dlgAddAttachment: 'Mellékletek hozzáadása',
+    filterSupported: 'Támogatott fájlok',
+    filterAll: 'Minden fájl',
+    errUnsupportedExt: 'Nem támogatott fájltípus: .{ext}',
+    errNotFile: 'nem fájl',
+    errTooLarge: 'túllépi a megengedett {mb} MB-os korlátot',
+    errImageTooLarge: 'a kép túllépi az 5 MB-os korlátot',
+    errUnreadable: 'nem olvasható',
+    errFileTooLarge: 'A fájl túllépi a méretkorlátot',
+    errParseFailed: 'Nem sikerült feldolgozni a fájlt',
+    errImageNoText:
+      'A képmellékletek nem tartalmaznak szöveget; a kép a felhasználó üzenetével együtt lesz elküldve',
+    errNotImage: 'nem támogatott képtípus',
+    errNoApiKey: 'Nincs API-kulcs beállítva a következő szolgáltatóhoz: {provider}',
+    errAiRegion:
+      'Ennek a modellnek a szolgáltatója nem érhető el az aktuális régiódban — válassz egy másik modellt, vagy módosítsd a hálózatot',
+    errAiBusy: 'Az AI-szolgáltatás jelenleg túlterhelt — próbáld újra egy pillanat múlva',
+    errNoModel: 'Nincs modellnév beállítva',
+    errImgAbsPath: 'A kép elérési útjának abszolútnak kell lennie.',
+    errImgNotFound: 'A képfájl nem található: {path}',
+    errImgTooLarge20: 'A kép túllépi a 20 MB-os korlátot, ezért nem szúrható be.',
+    errImgBadType: 'A fájl nem PNG/JPEG/GIF kép.',
+    errDiskChanged:
+      'A munkafüzet a megnyitása után megváltozott a lemezen — ehelyett használd a Mentés másként parancsot.',
+    autosaveFoundTitle: 'Helyreállított verzió található',
+    autosaveDiskNewer:
+      'Megjegyzés: a lemezen lévő fájl a helyreállítási másolat mentése után módosult. A visszaállítás felülírja ezeket az újabb módosításokat.',
+    autosaveFoundBody:
+      'Az előző munkamenetből elmentetlen módosítások maradtak. Visszaállítod az automatikusan mentett verziót? A visszaállítás utáni mentés felülírja az eredeti fájlt.',
+    autosaveRestore: 'Visszaállítás',
+    autosaveDiscard: 'Elvetés',
+    menuFile: 'Fájl',
+    menuOpenWorkbook: 'Munkafüzet megnyitása…',
+    menuSave: 'Mentés',
+    menuSaveAs: 'Mentés másként…',
+    menuExportPdf: 'PDF exportálása…',
+    menuPrint: 'Nyomtatás…',
+    menuClose: 'Bezárás',
+    menuQuit: 'Kilépés',
+    menuEdit: 'Szerkesztés',
+    menuUndo: 'Visszavonás',
+    menuRedo: 'Újra',
+    closeUnsavedMsg: '{count} elmentetlen módosítás',
+    closeUnsavedDetail: 'Ha mentés nélkül zárod be, a módosítások elvesznek.',
+    btnDontSave: 'Mentés nélkül',
+    btnCancel: 'Mégse',
+    csvSaveAsNotice:
+      'A CSV-fájlok nem őrzik meg a formázást — .xlsx formátumban mentve minden módosításod megmarad.',
+    menuExportCsv: 'CSV exportálása…',
+    filterCsv: 'CSV (vesszővel tagolt)',
+    csvFormulaLossMsg:
+      'Ez a munkalap olyan képleteket tartalmaz, amelyeket a CSV nem tud megtartani.',
+    csvFormulaLossDetail:
+      'A CSV csak a sima értékeket őrzi meg — a képletek az aktuális eredményükre egyszerűsödnek, és a formázás elvész.',
+    csvKeepXlsxBtn: 'Mentés .xlsx formátumban',
+    csvContinueBtn: 'Folytatás CSV formátumban',
+    csvActiveSheetOnlyNotice:
+      'A CSV-fájlok egyetlen munkalapot tárolnak — csak az aktív munkalap („{name}”) lesz exportálva.',
+    csvKeepFormatMsg: 'Folytatod a mentést CSV formátumban?',
+    csvKeepFormatDetail:
+      'A CSV csak egyetlen munkalap sima értékeit tartja meg — a képletek, a formázás és az esetleges további munkalapok nem kerülnek elmentésre a .csv fájlba.',
   },
   ja: {
     filterSpreadsheets: 'スプレッドシート',
@@ -1928,8 +2010,15 @@ interface SheetsTabSession {
  * tab (or a closed-then-reopened tab) registered and overwrote the previous closure. */
 /// Same ceiling as local add_image (readLocalImage's 20MB check)
 const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024
-/** Max .csv/.tsv bytes converted on open: stops a 500MB text file OOMing main before sidecar limits. */
-const MAX_DELIMITED_IMPORT_BYTES = 32 * 1024 * 1024
+// the .csv/.tsv ceiling lives with the numbers it describes (the gateway's
+// csv-limits, exposed through csv-import-limit)
+
+/**
+ * The delimited import (a .csv/.tsv opened as a workbook) that is running for
+ * a tab, so the renderer can cancel it: a 250 MB file takes a while, and the
+ * user should not have to wait it out.
+ */
+const pendingImports = new ImportRegistry()
 
 const sheetsTabs = new Map<number, SheetsTabSession>()
 let activeSheetsWebContents: WebContents | null = null
@@ -1991,6 +2080,21 @@ function sheetsMediaRoots(wcId: number): string[] {
   const tab = sheetsTabs.get(wcId)
   const workbookDirs = tab ? [...tab.sessions.values()].map((s) => dirname(s.path)) : []
   return localMediaRoots(...workbookDirs, join(app.getPath('temp'), 'selfoffice-pasted'))
+}
+
+/** Chat-attachment reads verify against what this view's user put in front of
+ *  the app: dialog picks, OS drops and clipboard file pastes land in the
+ *  shared grant ledger, and files sitting beside an open workbook are its own
+ *  neighbors. Everything else is refused — without this the extension
+ *  whitelist was the only bar between a compromised renderer and arbitrary
+ *  file reads. */
+function canReadAttachment(wcId: number, filePath: string): boolean {
+  if (sharedPathGrants().has(wcId, filePath)) return true
+  const tab = sheetsTabs.get(wcId)
+  if (!tab) return false
+  for (const session of tab.sessions.values())
+    if (isBesideDocument(session.path, filePath)) return true
+  return false
 }
 
 /// A save request referencing a chunked edit transfer gets the accumulated
@@ -2595,6 +2699,7 @@ export async function exportSheetsPdfHeadless(
   const wcId = win.webContents.id
   queueWorkbookForView(win.webContents, input)
   headlessExportTargets.set(wcId, outPath)
+  setHiddenExport(wcId, true)
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const report = await new Promise<HeadlessSheetsReport>((resolve) => {
@@ -2613,6 +2718,7 @@ export async function exportSheetsPdfHeadless(
     if (timer) clearTimeout(timer)
     headlessExportWaiters.delete(wcId)
     headlessExportTargets.delete(wcId)
+    setHiddenExport(wcId, false)
     if (!win.isDestroyed()) win.destroy()
   }
 }
@@ -2888,6 +2994,25 @@ export async function requestSheetsClose(
 
 let coreIpcRegistered = false
 
+/**
+ * CSV export targets a view's user approved through a save dialog, keyed by
+ * webContents id. exportCsv honors a renderer-supplied targetPath only when
+ * it is in this set — the Save-As CSV hand-off is the one flow where the
+ * renderer carries a path back to a write, and the grant is what keeps that
+ * from being a "renderer names any file, the main process writes it" channel.
+ */
+const csvExportGrantsByWc = new Map<number, Set<string>>()
+
+function grantCsvExportTarget(wcId: number, path: string): void {
+  let grants = csvExportGrantsByWc.get(wcId)
+  if (!grants) {
+    grants = new Set()
+    csvExportGrantsByWc.set(wcId, grants)
+    webContents.fromId(wcId)?.once('destroyed', () => csvExportGrantsByWc.delete(wcId))
+  }
+  grants.add(path)
+}
+
 export function registerSheetsIpc(): void {
   if (coreIpcRegistered) return
   coreIpcRegistered = true
@@ -2942,6 +3067,14 @@ export function registerSheetsIpc(): void {
   // shared with the other editor modules — last (identical) registration wins
   ipcMain.removeHandler('app:get-language')
   ipcMain.handle('app:get-language', () => getUiLang())
+  // number separators follow the OS region like Excel; a headless export is
+  // read by scripts, so it keeps canonical notation on every machine
+  ipcMain.removeHandler('sheets:get-number-locale')
+  ipcMain.handle(
+    'sheets:get-number-locale',
+    () =>
+      process.env.SELFOFFICE_NUMBER_LOCALE ?? (isHeadlessMode() ? 'en-US' : app.getSystemLocale()),
+  )
 
   /** returns true once when shell opened this tab for a new blank workbook */
   ipcMain.handle('sheets:consume-new-blank', () => {
@@ -3013,12 +3146,56 @@ export function registerSheetsIpc(): void {
         await decryptOoxml(bytes, password)
       }
     }
-    const prepared = await prepareWorkbookForOpen(
-      entry.client,
-      path,
-      event.sender,
-      dialogParent(event),
-    )
+    // A delimited import can take a while on a big file, so the renderer
+    // watches its progress and can cancel it.
+    const owner = event.sender.id
+    // a superseded import may have left its bar standing; this open owns the
+    // tab now, whether or not it will report anything itself
+    const superseded = pendingImports.controllerFor(owner) !== undefined
+    const importController = pendingImports.start(owner)
+    if (superseded && !event.sender.isDestroyed())
+      event.sender.send(IPC_CHANNELS.importProgress, null)
+    // only a delimited import reports progress; a plain .xlsx never does,
+    // and there is no bar to take down for it
+    let reported = false
+    const reportProgress = (progress: CsvImportProgress | null): void => {
+      if (event.sender.isDestroyed()) return
+      // an import that was replaced no longer owns the bar
+      if (pendingImports.controllerFor(owner) !== importController) return
+      if (progress === null) {
+        if (!reported) return
+        reported = false
+      } else {
+        reported = true
+      }
+      event.sender.send(IPC_CHANNELS.importProgress, progress)
+    }
+    let prepared: Awaited<ReturnType<typeof prepareWorkbookForOpen>>
+    try {
+      prepared = await prepareWorkbookForOpen(
+        entry.client,
+        path,
+        event.sender,
+        dialogParent(event),
+        {
+          import: {
+            onProgress: reportProgress,
+            signal: importController.signal,
+          },
+        },
+      )
+    } catch (error) {
+      // The user stopped the import: nothing opens, and it is not a failure
+      // to report. The renderer already knows it asked for this.
+      if (pendingImports.wasCancelled(importController)) return null
+      throw error
+    } finally {
+      // the import is over (done, failed or cancelled): the bar must not
+      // stand into the next open; reportProgress drops this for a
+      // superseded import, so finish comes after
+      reportProgress(null)
+      pendingImports.finish(owner, importController)
+    }
     // a declined import (an .ods the user chose not to convert) opens nothing
     if (!prepared) return null
     // The recovery prompt (or the file dialog / import conversion) can outlive
@@ -3041,6 +3218,7 @@ export function registerSheetsIpc(): void {
         emptySource: prepared.emptySource,
         unsavedNew: prepared.unsavedNew,
         password,
+        progressive: true,
       })
     } catch (error) {
       await discardPreparedOpen(prepared)
@@ -3072,6 +3250,12 @@ export function registerSheetsIpc(): void {
     if (!prepared.unsavedNew) workbookOpenedHook?.(event.sender, path)
     return result
   }
+
+  // The renderer cancels a delimited import that is taking too long; the
+  // conversion throws and nothing opens.
+  ipcMain.handle(IPC_CHANNELS.cancelImport, (event) => {
+    pendingImports.cancel(event.sender.id)
+  })
 
   ipcMain.handle(IPC_CHANNELS.selectWorkbook, async (event) => {
     try {
@@ -3136,6 +3320,9 @@ export function registerSheetsIpc(): void {
     const priorSession = [...sessionFor(event).sessions.values()].find(
       (session) => session.path === validated || session.restoreTarget === validated,
     )
+    // a crash re-open reopens THIS view's own workbook — the path was issued
+    // by main at open time; anything else is an arbitrary open attempt
+    if (!priorSession) throw new Error('Workbook is not open in this view.')
     return openSelectedWorkbook(event, validated, priorSession?.password)
   })
 
@@ -3217,6 +3404,13 @@ export function registerSheetsIpc(): void {
   const MERGE_SOURCE_EXTS = WORKBOOK_EXTS
   ipcMain.handle(IPC_CHANNELS.openWorkbooksForMerge, async (event, input: unknown) => {
     const paths = z.array(z.string().min(1)).min(1).max(20).parse(input)
+    // merge sources arrive as this view's chat attachments (pick/drop/paste —
+    // all ledger-recorded); a path outside the ledger is not a merge source
+    // this view's user put in front of the app
+    for (const path of paths) {
+      if (!sharedPathGrants().has(event.sender.id, path))
+        throw new Error('Merge source is not attached to this view.')
+    }
     for (const path of paths) {
       const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
       if (!MERGE_SOURCE_EXTS.has(ext)) throw new Error(`Unsupported merge source: ${ext}`)
@@ -3239,6 +3433,13 @@ export function registerSheetsIpc(): void {
     if (!entry.sessions.has(request.sessionId)) throw new Error('Unknown workbook session.')
     const result = await entry.client.readFormulaCells(request)
     return workbookFormulaCellsResultSchema.parse(result)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.filterWorkbookRows, async (event, input: unknown) => {
+    const entry = sessionFor(event)
+    const request = workbookFilterRequestSchema.parse(input)
+    if (!entry.sessions.has(request.sessionId)) throw new Error('Unknown workbook session.')
+    return workbookFilterResultSchema.parse(await entry.client.filterRows(request))
   })
 
   ipcMain.handle(IPC_CHANNELS.findWorkbookCells, async (event, input: unknown) => {
@@ -3478,6 +3679,16 @@ export function registerSheetsIpc(): void {
       ? join(app.getPath('home'), request.path.slice(2))
       : request.path
     if (!isAbsolute(resolved)) throw new Error(tm('errImgAbsPath'))
+    // model-supplied add_image paths are bounded to this tab's own media
+    // roots (open workbook directories + the pasted-image store — the same
+    // roots the analyze/generate tools use) or to attachments the user
+    // actually attached; anything else is refused
+    if (
+      !isLocalMediaPathAllowed(resolved, sheetsMediaRoots(event.sender.id)) &&
+      !sharedPathGrants().has(event.sender.id, resolved)
+    ) {
+      throw new Error(tm('errImgNotFound', { path: request.path }))
+    }
     const info = await stat(resolved).catch(() => null)
     if (!info?.isFile()) throw new Error(tm('errImgNotFound', { path: request.path }))
     if (info.size > 20 * 1024 * 1024) throw new Error(tm('errImgTooLarge20'))
@@ -3491,76 +3702,16 @@ export function registerSheetsIpc(): void {
 
   ipcMain.handle(IPC_CHANNELS.captureScreenSources, async (event) => {
     sessionFor(event)
-    // macOS gates desktopCapturer behind the Screen Recording permission and
-    // returns black frames instead of failing; surface a real denied state.
-    if (process.platform === 'darwin') {
-      const status = systemPreferences.getMediaAccessStatus('screen')
-      if (status !== 'granted' && status !== 'not-determined') {
-        return screenSourcesResultSchema.parse({ status: 'denied', sources: [] })
-      }
-    }
-    const sources = await desktopCapturer.getSources({
-      types: ['screen', 'window'],
-      thumbnailSize: { width: 320, height: 200 },
-      fetchWindowIcons: false,
-    })
-    if (
-      process.platform === 'darwin' &&
-      systemPreferences.getMediaAccessStatus('screen') !== 'granted'
-    ) {
-      return screenSourcesResultSchema.parse({ status: 'denied', sources: [] })
-    }
-    const selfWindow = hostWindowFor(event.sender)
-    const selfId = selfWindow?.getMediaSourceId()
-    return screenSourcesResultSchema.parse({
-      status: 'ok',
-      sources: sources
-        .filter((source) => source.id !== selfId)
-        .map((source) => ({
-          id: source.id,
-          name: source.name,
-          kind: source.id.startsWith('screen') ? 'screen' : 'window',
-          thumbnail: source.thumbnail.isEmpty() ? '' : source.thumbnail.toDataURL(),
-        })),
-    })
+    return screenSourcesResultSchema.parse(
+      await listScreenSources(hostWindowFor(event.sender)?.getMediaSourceId()),
+    )
   })
 
   ipcMain.handle(IPC_CHANNELS.captureScreenSource, async (event, input: unknown) => {
     sessionFor(event)
     const request = screenCaptureRequestSchema.parse(input)
-    // desktopCapturer only ever returns thumbnails, so a full-res capture is
-    // a re-listing with the thumbnail sized to the largest physical display.
-    const displays = screen.getAllDisplays()
-    const captureSize = {
-      width: Math.min(
-        4096,
-        Math.max(1920, ...displays.map((d) => Math.ceil(d.size.width * d.scaleFactor))),
-      ),
-      height: Math.min(
-        4096,
-        Math.max(1080, ...displays.map((d) => Math.ceil(d.size.height * d.scaleFactor))),
-      ),
-    }
-    const sources = await desktopCapturer.getSources({
-      types: ['screen', 'window'],
-      thumbnailSize: captureSize,
-      fetchWindowIcons: false,
-    })
-    const source = sources.find((candidate) => candidate.id === request.id)
-    if (!source || source.thumbnail.isEmpty()) return null
-    let image = source.thumbnail
-    let png = image.toPNG()
-    if (png.length > 20 * 1024 * 1024) {
-      image = image.resize({ width: Math.round(image.getSize().width / 2) })
-      png = image.toPNG()
-    }
-    const { width, height } = image.getSize()
-    return screenCaptureResultSchema.parse({
-      mediaType: 'image/png',
-      base64: png.toString('base64'),
-      width,
-      height,
-    })
+    const captured = await captureScreenSource(request.id)
+    return captured && screenCaptureResultSchema.parse(captured)
   })
 
   ipcMain.handle(IPC_CHANNELS.readPivotDefinition, async (event, input: unknown) => {
@@ -3735,7 +3886,16 @@ export function registerSheetsIpc(): void {
       if (response === 0) return { canceled: true, saveAsXlsxInstead: true }
       if (response === 2) return { canceled: true }
     }
+    // A renderer-supplied targetPath is honored only when this view's user
+    // picked exactly that path in a save dialog (the Save-As CSV hand-off).
+    // Without the grant check this channel was the suite's one "renderer
+    // names the file, the main process writes it" primitive: any renderer
+    // could overwrite any .csv on disk — or plant one anywhere — with
+    // attacker-chosen content, no dialog, no confirmation.
     let pickedPath = request.targetPath
+    if (pickedPath !== undefined && !csvExportGrantsByWc.get(event.sender.id)?.has(pickedPath)) {
+      pickedPath = undefined
+    }
     if (pickedPath === undefined) {
       const selection = await saveFileDialog(event, {
         defaultPath: request.fileName,
@@ -3831,6 +3991,18 @@ export function registerSheetsIpc(): void {
     return response === 0 ? 'csv' : response === 1 ? 'xlsx' : 'cancel'
   })
 
+  ipcMain.handle(IPC_CHANNELS.appendCopyEmf, (_event, input: unknown) =>
+    appendCopyEmfToClipboard(input),
+  )
+
+  // one cheap lookup per call: the renderer caches the answer and only then
+  // builds the O(cells) copy payload (an unanswered call would walk the
+  // selection and ship a multi-MB matrix for nothing off Windows)
+  ipcMain.handle(IPC_CHANNELS.copyEmfAvailable, () => {
+    const helper = resolveClipboardHelperPath()
+    return !!helper && existsSync(helper)
+  })
+
   ipcMain.handle(IPC_CHANNELS.saveWorkbook, async (event, input: unknown) => {
     const entry = sessionFor(event)
     const client = entry.client
@@ -3898,6 +4070,7 @@ export function registerSheetsIpc(): void {
       // A CSV pick can't ride the xlsx pipeline: hand the path back so the
       // renderer serializes the active sheet through the CSV export channel.
       if (!macroEnabled && selection.filePath.toLowerCase().endsWith('.csv')) {
+        grantCsvExportTarget(event.sender.id, selection.filePath)
         return { canceled: true, csvSaveAsPath: selection.filePath }
       }
       targetPath = selection.filePath.toLowerCase().endsWith(`.${ext}`)
@@ -4173,12 +4346,18 @@ export function registerSheetsIpc(): void {
       properties: ['openFile', 'multiSelections'],
     })
     if (selection.canceled || selection.filePaths.length === 0) return null
+    sharedPathGrants().grant(event.sender.id, selection.filePaths)
     return collectAttachments(selection.filePaths)
   })
 
   ipcMain.handle(IPC_CHANNELS.filesAdd, (event, paths: unknown): AttachmentAddResult => {
     sessionFor(event)
-    return collectAttachments(z.array(z.string().min(1).max(1024)).max(50).parse(paths))
+    const validated = z.array(z.string().min(1).max(1024)).max(50).parse(paths)
+    // panel drops and clipboard file pastes are recorded by the preload
+    // bridge before this runs, so the ledger already holds every path a
+    // real drop carried; minting a grant for renderer-named paths here
+    // would let a compromised renderer read whatever it names
+    return collectAttachments(validated)
   })
 
   ipcMain.handle(
@@ -4191,6 +4370,8 @@ export function registerSheetsIpc(): void {
     ): Promise<AttachmentReadResult> => {
       sessionFor(event)
       const validatedPath = z.string().min(1).max(1024).parse(filePath)
+      if (!canReadAttachment(event.sender.id, validatedPath))
+        return { ok: false, error: 'sheets: path not granted to this view' }
       const name = basename(validatedPath)
       const ext = name.split('.').pop()?.toLowerCase() ?? ''
       if (!ATTACHMENT_EXTS.has(ext)) return { ok: false, error: tm('errUnsupportedExt', { ext }) }
@@ -4219,6 +4400,8 @@ export function registerSheetsIpc(): void {
   ipcMain.handle(IPC_CHANNELS.filesReadImage, (event, filePath: unknown): AttachmentImageResult => {
     sessionFor(event)
     const validatedPath = z.string().min(1).max(1024).parse(filePath)
+    if (!canReadAttachment(event.sender.id, validatedPath))
+      return { ok: false, error: 'sheets: path not granted to this view' }
     const name = basename(validatedPath)
     const ext = name.split('.').pop()?.toLowerCase() ?? ''
     const mime = ATTACHMENT_IMAGE_MIME[ext]
@@ -4241,6 +4424,7 @@ export function registerSheetsIpc(): void {
     (event, data: unknown, ext: unknown): AttachmentAddResult => {
       sessionFor(event)
       const filePath = savePastedImage(data, ext)
+      if (filePath) sharedPathGrants().grant(event.sender.id, [filePath])
       return filePath
         ? collectAttachments([filePath])
         : { accepted: [], rejected: [tm('errNotImage')] }
@@ -4262,6 +4446,9 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiGetSettings, (event): AiSettings => {
     sessionFor(event)
     const stored = readJson<Partial<AiSettings> & LegacyAiSettings>(SETTINGS_PATH(), {})
+    // heal the file mode of a settings file saved by an older build: BYOK keys
+    // are credentials and must not stay readable by other local accounts
+    restrictFileToOwner(SETTINGS_PATH())
     const settings = resolveAiSettings(stored, defaultAiSettings())
     // a stored BYOK provider is honored when usable; half-filled configs fall back to claude-cli
     settings.provider = activeProvider(settings)
@@ -4271,7 +4458,7 @@ export function registerSheetsAiIpc(): void {
   ipcMain.handle(IPC_CHANNELS.aiSetSettings, async (event, input: unknown) => {
     sessionFor(event)
     const settings = aiSettingsInputSchema.parse(input)
-    writeJsonAtomic(SETTINGS_PATH(), settings)
+    writeJsonAtomic(SETTINGS_PATH(), settings, 0o600)
     for (const wc of webContents.getAllWebContents())
       if (!wc.isDestroyed()) wc.send(IPC_CHANNELS.aiSettingsChanged)
   })
@@ -5035,6 +5222,7 @@ async function openWorkbookSession(
     emptySource?: boolean | undefined
     unsavedNew?: boolean | undefined
     password?: string | undefined
+    progressive?: boolean | undefined
   },
 ): Promise<WorkbookFile> {
   const {
@@ -5047,6 +5235,7 @@ async function openWorkbookSession(
     emptySource,
     unsavedNew,
     password,
+    progressive,
   } = options ?? {}
   // Only a CFB container (the encrypted wrapper) is read into memory; a plain
   // zip package keeps the streamed copy + file digest so large workbooks do
@@ -5065,7 +5254,7 @@ async function openWorkbookSession(
   const snapshotPath = await snapshotWorkbook(path, snapshotBytes)
   try {
     const [rawOpened, digest, fileBytes, restoreTargetSha, csvSourceSha] = await Promise.all([
-      client.open(snapshotPath, getUiLang(), systemShortDate()),
+      client.open(snapshotPath, getUiLang(), systemShortDate(), progressive),
       sourceBytes
         ? createHash('sha256').update(sourceBytes).digest('hex')
         : sha256File(snapshotPath),
@@ -5101,7 +5290,11 @@ async function openWorkbookSession(
       ...opened,
       // The renderer-facing path is what the user opened: for a restored
       // recovery copy that is the original file, not the copy under userData.
+      // The name mirrors it: the sidecar names the session after the private
+      // snapshot (a uuid under the session directory), which must not reach
+      // the status line, export base names or the skeleton header.
       path: restoreTarget ?? path,
+      name: basename(restoreTarget ?? path),
       sha256: digest,
       fileBytes,
       readOnly: false,
@@ -5194,12 +5387,24 @@ async function promptOdsImport(
 /// .xls, .tsv and the ODF imports (.ods/.ots) open as a converted copy in the temp dir; the session
 /// remembers the original's .xlsx sibling as the Save As default. .csv converts
 /// the same way but keeps its file identity, so Save writes values back to it.
+/** Legacy imports (.xls/.ods/.ots) hand the whole file to the sidecar's
+ *  calamine reader with no zip-gate in between; this file cap is the one
+ *  guard on the app side. Aligned with docs' MAX_OPEN_BYTES. */
+const MAX_LEGACY_IMPORT_BYTES = 512 * 1024 * 1024
+
 async function prepareWorkbookForOpen(
   client: XlsxSidecarClient,
   path: string,
   contents?: WebContents | undefined,
   parent?: BrowserWindow | undefined,
-  options?: { skipRecoveryPrompt?: boolean },
+  options?: {
+    skipRecoveryPrompt?: boolean
+    /** progress and cancellation for a delimited import */
+    import?: {
+      readonly onProgress?: (progress: CsvImportProgress) => void
+      readonly signal?: AbortSignal
+    }
+  },
 ): Promise<{
   openPath: string
   suggestSaveAs?: string
@@ -5285,7 +5490,12 @@ async function prepareWorkbookForOpen(
   try {
     if (extension === 'csv' || extension === 'tsv') {
       const csvStat = await stat(path)
-      if (csvStat.size > MAX_DELIMITED_IMPORT_BYTES) throw new Error(tm('errFileTooLarge'))
+      const limitBytes = delimitedImportLimit()
+      if (csvStat.size > limitBytes) {
+        const limitMb = Math.round(limitBytes / 1024 / 1024)
+        const sizeMb = (csvStat.size / 1024 / 1024).toFixed(1)
+        throw new Error(`${tm('errTooLarge', { mb: limitMb })} (${sizeMb} MB)`)
+      }
       const converted = await csvToXlsxBufferForOpen(
         decodeCsvBuffer(await readFile(path), legacyCsvCharset()),
         'Sheet1',
@@ -5296,10 +5506,21 @@ async function prepareWorkbookForOpen(
         // every row shatters on the comma. A .csv keeps the sniff — the prose
         // guard in resolveImportDelimiter is what that path needs.
         extension === 'tsv' ? '\t' : undefined,
+        options?.import,
       )
       emptyCsv = converted.empty
       await writeFile(openPath, converted.buffer)
     } else {
+      // The sidecar's legacy import (calamine, for .xls/.ods/.ots) manages
+      // its own memory on the far side of the stdin protocol, and unlike
+      // .xlsx there is no zip-gate between the file and it — the file cap is
+      // the guard. Aligned with the app's 512 MB docx open cap.
+      const legacyStat = await stat(path)
+      if (legacyStat.size > MAX_LEGACY_IMPORT_BYTES) {
+        throw new Error(
+          `${tm('errTooLarge', { mb: MAX_LEGACY_IMPORT_BYTES / 1024 / 1024 })} (${(legacyStat.size / 1024 / 1024).toFixed(1)} MB)`,
+        )
+      }
       await client.convertWorkbook({ path, targetPath: openPath })
     }
   } catch (error) {
@@ -5524,6 +5745,31 @@ function resolveSidecarPath(): string {
   if (process.env.XLSX_SIDECAR_PATH) return process.env.XLSX_SIDECAR_PATH
   if (app.isPackaged) return join(process.resourcesPath, 'native', executable)
   return join(app.getAppPath(), 'native', 'xlsx-engine', 'target', 'release', executable)
+}
+
+function resolveClipboardHelperPath(): string | null {
+  if (process.platform !== 'win32') return null
+  if (process.env.WIN_CLIPBOARD_HELPER_PATH) return process.env.WIN_CLIPBOARD_HELPER_PATH
+  if (app.isPackaged) return join(process.resourcesPath, 'native', 'win-clipboard-helper.exe')
+  return join(
+    app.getAppPath(),
+    'native',
+    'win-clipboard-helper',
+    'target',
+    'release',
+    'win-clipboard-helper.exe',
+  )
+}
+
+/// Spawns the clipboard helper with the copied range's description. The EMF
+/// it appends is an extra clipboard format beside the text the grid already
+/// wrote, so every failure here — missing helper, busy clipboard, a crash —
+/// degrades to the plain copy instead of surfacing an error.
+async function appendCopyEmfToClipboard(request: unknown): Promise<{ ok: boolean }> {
+  const helper = resolveClipboardHelperPath()
+  if (!helper || !existsSync(helper)) return { ok: false }
+  const payload = JSON.stringify(copyEmfRequestSchema.parse(request))
+  return await runCopyEmfHelper(helper, payload)
 }
 
 async function sha256File(path: string): Promise<string> {

@@ -10,7 +10,7 @@ La configuración de modelos tiene su propio artículo; en **Medios de IA y bús
 
 ## Idioma
 
-- La configuración ofrece **22 idiomas de interfaz**: inglés, chino simplificado, japonés, coreano, francés, alemán, español, tailandés, indonesio, ruso, árabe, portugués, italiano, polaco, checo, neerlandés, malayo, hebreo, hindi, chino tradicional, vietnamita, turco.
+- La configuración ofrece **23 idiomas de interfaz**: inglés, chino simplificado, japonés, coreano, francés, alemán, español, tailandés, indonesio, ruso, árabe, portugués, italiano, polaco, checo, neerlandés, malayo, hebreo, hindi, chino tradicional, vietnamita, turco, húngaro.
 - El cambio se aplica de inmediato y se conserva; la barra de menús nativa se reconstruye con el idioma.
 
 ## Tema
@@ -22,6 +22,7 @@ Claro / Oscuro / Seguir el sistema. «Seguir el sistema» sigue la apariencia de
 - **Posición de la barra lateral de IA** (izquierda o derecha), **Tamaño del texto del panel de IA** y **Corrección ortográfica en el chat de IA**.
 - **Abrir el panel de IA en documentos nuevos** — desactivado, un documento nuevo empieza con el panel plegado, a un clic de distancia.
 - **Guardar automáticamente todos los documentos** activa el guardado automático de forma predeterminada en todos los editores; todavía puedes desactivarlo para una ventana.
+- **Carpetas excluidas** — los archivos de estas carpetas quedan fuera de recientes, búsqueda y restauración de sesión.
 - **Ubicación de guardado** con un botón **Cambiar** y **App predeterminada para documentos de Office** para reclamar .docx / .xlsx / .pptx para SelfOffice.
 
 ## Medios de IA y búsqueda

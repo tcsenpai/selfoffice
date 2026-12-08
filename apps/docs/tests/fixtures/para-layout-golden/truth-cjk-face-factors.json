@@ -2,14 +2,14 @@
   "source": "packages/docx-engine/tests/fixtures/truths/cjk-face-factors/probe.docx",
   "paragraphs": 8,
   "hashes": [
-    "ab962b5239d2d2ec",
-    "1b9e864fcc6c73ce",
-    "1c10878019fe8b52",
-    "5c9d9ee68cc2725f",
-    "bb48175506f1fa03",
-    "9ea10c18e1d8870e",
-    "b92470fff0107184",
-    "16c501b6a356915e"
+    "7a06999ee76e39a9",
+    "03e94c9224e5c376",
+    "52320739fc5ee590",
+    "c4ec207f5501a3e6",
+    "b060fc20c69cc629",
+    "f821b6893da9fd1f",
+    "917dcd798a938c4e",
+    "ef141fffbd9e138d"
   ],
   "cellParagraphs": 0,
   "cellHashes": [],

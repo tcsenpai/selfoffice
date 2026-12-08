@@ -10,8 +10,18 @@ import {
 } from '@selfoffice/ui'
 import type { AiFontSize, AiPanelPrefs, AiPanelSide } from '@selfoffice/ui'
 import { getProviderAdapter, thinkingShapeFor } from '@selfoffice/ai-provider/browser'
-import type { DecisionEndpoint, DefaultAppStatus, FileSearchSettings } from '../../shared/home-api'
-import { AUTHOR_NAME_MAX, isCloudflareEndpoint } from '../../shared/home-api'
+import type {
+  DecisionEndpoint,
+  DefaultAppStatus,
+  FileSearchSettings,
+  PdfDefaultZoom,
+} from '../../shared/home-api'
+import {
+  AUTHOR_NAME_MAX,
+  CSV_IMPORT_DEFAULT_LIMIT_MB,
+  CSV_IMPORT_LIMIT_CHOICES_MB,
+  isCloudflareEndpoint,
+} from '../../shared/home-api'
 import type { UpdateUiState } from '../../shared/update-api'
 import {
   DEFAULT_MAX_OUTPUT_TOKENS,
@@ -45,7 +55,24 @@ import type { AiCatalogEntry, AuthorNameSetting, DocTheme, UiTheme } from '../..
 import { ProviderLogo } from './provider-logos'
 import { IntegrationsPane, skillUpdateDue } from './IntegrationsPane'
 import { FoundSkills } from './FoundSkills'
+import { useSlidingIndicator } from './settings-fx'
+import {
+  MEASUREMENT_UNITS,
+  isMeasurementUnit,
+  type MeasurementUnit,
+  type MeasurementUnitState,
+} from '@selfoffice/ui/measurement'
+
+const UNIT_LABEL_KEYS = {
+  in: 'setUnitIn',
+  cm: 'setUnitCm',
+  mm: 'setUnitMm',
+  pt: 'setUnitPt',
+  pi: 'setUnitPi',
+} as const satisfies Record<MeasurementUnit, string>
 import './settings.css'
+import './settings-skin.css'
+import './settings-fx.css'
 
 // ── Settings modal (opened from the account menu) ─────────
 // Two-pane two-pane dialog: section nav on the left, fields on the right.
@@ -61,6 +88,7 @@ const LANG_OPTIONS = [
   { value: 'es', label: 'Español' },
   { value: 'fr', label: 'Français' },
   { value: 'he', label: 'עברית' },
+  { value: 'hu', label: 'Magyar' },
   { value: 'hi', label: 'हिन्दी' },
   { value: 'id', label: 'Bahasa Indonesia' },
   { value: 'it', label: 'Italiano' },
@@ -268,7 +296,7 @@ function Field({
   action,
 }: {
   label: string
-  value: string
+  value: ReactNode
   valueTitle?: string
   action?: ReactNode
 }) {
@@ -622,6 +650,7 @@ function AiModelPane({ t }: { t: TFunc }) {
           </button>
         </div>
       </div>
+      <p className="set-pane-desc">{t('setAiModelSub')}</p>
       <div className="set-field">
         <div className="set-field-text">
           <label className="set-field-label">{t('setAiProvider')}</label>
@@ -1079,6 +1108,7 @@ const DECISION_ENDPOINTS: { value: DecisionEndpoint; label: string }[] = [
   { value: 'liquid', label: 'Liquid AI (d1)' },
   { value: 'liquid-ultra', label: 'Liquid AI (d1-ultra)' },
   { value: 'openai', label: 'OpenAI (gpt-6-luna)' },
+  { value: 'gemini', label: 'Google (gemini-decision-1)' },
   { value: 'cloudflare', label: 'Cloudflare (Clef)' },
   { value: 'cloudflare-flash', label: 'Cloudflare (Clef-flash)' },
   { value: 'kev', label: 'Kev (local)' },
@@ -1541,6 +1571,7 @@ function AiMediaPane({
           </button>
         </div>
       </div>
+      <p className="set-pane-desc">{t('setAiMediaSub')}</p>
       <div className="set-field-desc set-ai-note">{t('setAiSharedKeyHint')}</div>
       <section>
         {subhead('search', t('setAiCapSearch'))}
@@ -1733,15 +1764,21 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n()
   const [section, setSection] = useState<SectionId>(target?.section ?? 'aiModel')
+  const navRef = useRef<HTMLElement | null>(null)
+  const navPill = useSlidingIndicator(navRef, '.set-nav-item.active', section)
   useEffect(() => {
     if (target) setSection(target.section)
   }, [target])
   const [theme, setTheme] = useState<UiTheme>('system')
   const [docTheme, setDocTheme] = useState<DocTheme>('follow')
+  /** app-wide measurement unit; null until the shell answers */
+  const [unitState, setUnitState] = useState<MeasurementUnitState | null>(null)
+  const [csvLimitMb, setCsvLimitMb] = useState(CSV_IMPORT_DEFAULT_LIMIT_MB)
   const [saveDir, setSaveDir] = useState('')
   const [autoSaveOn, setAutoSaveOn] = useState(false)
   const [tabSleepOn, setTabSleepOn] = useState(true)
-  const [restoreSessionOn, setRestoreSessionOn] = useState(false)
+  const [restoreSessionOn, setRestoreSessionOn] = useState(true)
+  const [excludedFolders, setExcludedFoldersList] = useState<string[]>([])
   const [autoUpdateCheckOn, setAutoUpdateCheckOn] = useState(true)
   const [silentInstallOn, setSilentInstallOn] = useState(false)
   const [defaultApp, setDefaultApp] = useState<DefaultAppStatus | null>(null)
@@ -1750,6 +1787,7 @@ export function SettingsModal({
   const [aiPrefs, setAiPrefs] = useState<AiPanelPrefs>(DEFAULT_AI_PANEL_PREFS)
   const [authorName, setAuthorName] = useState<AuthorNameSetting>({ value: '', fallback: '' })
   const [legacyImportPrompt, setLegacyImportPrompt] = useState(true)
+  const [pdfDefaultZoom, setPdfDefaultZoom] = useState<PdfDefaultZoom>('width')
   const [channel, setChannel] = useState<'stable' | 'beta'>('stable')
   const [appVersion, setAppVersion] = useState('')
   const [githubStars, setGithubStars] = useState<number | null>(null)
@@ -1763,6 +1801,12 @@ export function SettingsModal({
     void window.aiOffice.getDocumentTheme?.().then((th) => {
       if (alive) setDocTheme(th)
     })
+    void window.aiOffice
+      .getMeasurementUnit?.()
+      .then((state) => {
+        if (alive) setUnitState(state)
+      })
+      .catch(() => undefined)
     void window.aiOffice.getDefaultSaveDir?.().then((dir) => {
       if (alive && dir) setSaveDir(dir)
     })
@@ -1772,8 +1816,14 @@ export function SettingsModal({
     void window.aiOffice.getTabSleepEnabled?.().then((on) => {
       if (alive) setTabSleepOn(on)
     })
+    void window.aiOffice.getCsvImportLimit?.().then((mb) => {
+      if (alive && mb > 0) setCsvLimitMb(mb)
+    })
     void window.aiOffice.getRestoreLastSession?.().then((on) => {
       if (alive) setRestoreSessionOn(on)
+    })
+    void window.aiOffice.getExcludedFolders?.().then((list) => {
+      if (alive) setExcludedFoldersList(list ?? [])
     })
     void window.aiOffice.getDefaultAppStatus?.().then((st) => {
       if (alive) setDefaultApp(st)
@@ -1783,6 +1833,9 @@ export function SettingsModal({
     })
     void window.aiOffice.getLegacyImportPrompt?.().then((v) => {
       if (alive) setLegacyImportPrompt(v)
+    })
+    void window.aiOffice.getPdfDefaultZoom?.().then((v) => {
+      if (alive) setPdfDefaultZoom(v)
     })
     void window.aiOffice.getAuthorName?.().then((v) => {
       if (alive) setAuthorName(v)
@@ -1837,11 +1890,30 @@ export function SettingsModal({
     else document.documentElement.setAttribute('data-theme', next)
   }
 
+  const applyMeasurementUnit = (next: MeasurementUnit | null) => {
+    void window.aiOffice
+      .setMeasurementUnit?.(next)
+      .then(setUnitState)
+      .catch(() => undefined)
+  }
+
   const applyDocumentTheme = (next: DocTheme) => {
     setDocTheme(next)
     void window.aiOffice.setDocumentTheme(next)
   }
 
+  const addExcludedFolder = async (): Promise<void> => {
+    const picked = await window.aiOffice.pickExcludedFolder?.()
+    if (!picked) return
+    const next = await window.aiOffice.setExcludedFolders?.([...excludedFolders, picked])
+    setExcludedFoldersList(next ?? [])
+  }
+  const removeExcludedFolder = async (folder: string): Promise<void> => {
+    const next = await window.aiOffice.setExcludedFolders?.(
+      excludedFolders.filter((p) => p !== folder),
+    )
+    setExcludedFoldersList(next ?? [])
+  }
   const commitAuthorName = () => {
     void window.aiOffice.setAuthorName?.(authorName.value).then(setAuthorName)
   }
@@ -1911,7 +1983,11 @@ export function SettingsModal({
           </button>
         </div>
         <div className="set-body">
-          <nav className="set-nav" aria-label={t('settings')}>
+          <nav ref={navRef} className="set-nav" aria-label={t('settings')}>
+            <span ref={navPill} className="fx-indicator" aria-hidden="true" />
+            <div className="set-nav-label" aria-hidden="true">
+              {t('settings')}
+            </div>
             {SECTIONS.map((s) => (
               <button
                 key={s.id}
@@ -1927,7 +2003,11 @@ export function SettingsModal({
               </button>
             ))}
           </nav>
-          <div className={'set-pane' + (section === 'aiModel' ? ' set-pane-ai-model' : '')}>
+          <div
+            className={'set-pane' + (section === 'aiModel' ? ' set-pane-ai-model' : '')}
+            data-section={section}
+            key={section}
+          >
             {section === 'aiModel' && <AiModelPane t={t} />}
             {section === 'aiMedia' && (
               <AiMediaPane
@@ -1939,6 +2019,8 @@ export function SettingsModal({
             {section === 'general' && (
               <>
                 <h3 className="set-pane-title">{t('setSecGeneral')}</h3>
+                <p className="set-pane-desc">{t('setGeneralSub')}</p>
+                <h4 className="set-pane-subtitle">{t('setGrpInterface')}</h4>
                 <div className="set-field">
                   <div className="set-field-text">
                     <label className="set-field-label">{t('language')}</label>
@@ -1981,6 +2063,25 @@ export function SettingsModal({
                     onPick={(v) => applyDocumentTheme(v as DocTheme)}
                   />
                 </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <label className="set-field-label">{t('setMeasureUnits')}</label>
+                  </div>
+                  <Dropdown
+                    className="set-dd"
+                    value={unitState?.explicit ? unitState.unit : 'auto'}
+                    ariaLabel={t('setMeasureUnits')}
+                    options={[
+                      { value: 'auto', label: t('setUnitAuto') },
+                      ...MEASUREMENT_UNITS.map((unit) => ({
+                        value: unit,
+                        label: t(UNIT_LABEL_KEYS[unit]),
+                      })),
+                    ]}
+                    onPick={(v) => applyMeasurementUnit(isMeasurementUnit(v) ? v : null)}
+                  />
+                </div>
+                <h4 className="set-pane-subtitle">{t('setGrpAi')}</h4>
                 <div className="set-field">
                   <div className="set-field-text">
                     <label className="set-field-label">{t('setAiPanelSide')}</label>
@@ -2029,50 +2130,6 @@ export function SettingsModal({
                 <div className="set-field">
                   <div className="set-field-text">
                     <div className="set-field-stack">
-                      <label className="set-field-label" htmlFor="set-author-name">
-                        {t('setAuthorName')}
-                      </label>
-                      <div className="set-field-desc">{t('setAuthorNameDesc')}</div>
-                    </div>
-                  </div>
-                  <input
-                    id="set-author-name"
-                    className="set-input"
-                    type="text"
-                    value={authorName.value}
-                    placeholder={authorName.fallback}
-                    maxLength={AUTHOR_NAME_MAX}
-                    spellCheck={false}
-                    autoComplete="off"
-                    onChange={(e) => setAuthorName((prev) => ({ ...prev, value: e.target.value }))}
-                    onBlur={commitAuthorName}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') e.currentTarget.blur()
-                    }}
-                  />
-                </div>
-                <div className="set-field">
-                  <div className="set-field-text">
-                    <div className="set-field-stack">
-                      <div className="set-field-label">{t('setLegacyImportPrompt')}</div>
-                      <div className="set-field-desc">{t('setLegacyImportPromptDesc')}</div>
-                    </div>
-                  </div>
-                  <button
-                    className="set-switch"
-                    role="switch"
-                    aria-checked={legacyImportPrompt}
-                    aria-label={t('setLegacyImportPrompt')}
-                    onClick={() => {
-                      const next = !legacyImportPrompt
-                      setLegacyImportPrompt(next)
-                      void window.aiOffice.setLegacyImportPrompt?.(next).then(setLegacyImportPrompt)
-                    }}
-                  />
-                </div>
-                <div className="set-field">
-                  <div className="set-field-text">
-                    <div className="set-field-stack">
                       <div className="set-field-label">{t('setAiSpellcheck')}</div>
                       <div className="set-field-desc">{t('setAiSpellcheckDesc')}</div>
                     </div>
@@ -2103,6 +2160,21 @@ export function SettingsModal({
                 <div className="set-field">
                   <div className="set-field-text">
                     <div className="set-field-stack">
+                      <div className="set-field-label">{t('setAiShowAskTrigger')}</div>
+                      <div className="set-field-desc">{t('setAiShowAskTriggerDesc')}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="set-switch"
+                    role="switch"
+                    aria-checked={aiPrefs.showAiAskTrigger}
+                    aria-label={t('setAiShowAskTrigger')}
+                    onClick={() => updateAiPrefs({ showAiAskTrigger: !aiPrefs.showAiAskTrigger })}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
                       <div className="set-field-label">{t('setAiOpenInNewDocs')}</div>
                       <div className="set-field-desc">{t('setAiOpenInNewDocsDesc')}</div>
                     </div>
@@ -2113,6 +2185,157 @@ export function SettingsModal({
                     aria-checked={aiPrefs.openInNewDocs}
                     aria-label={t('setAiOpenInNewDocs')}
                     onClick={() => updateAiPrefs({ openInNewDocs: !aiPrefs.openInNewDocs })}
+                  />
+                </div>
+                <h4 className="set-pane-subtitle">{t('setGrpFiles')}</h4>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <label className="set-field-label" htmlFor="set-author-name">
+                        {t('setAuthorName')}
+                      </label>
+                      <div className="set-field-desc">{t('setAuthorNameDesc')}</div>
+                    </div>
+                  </div>
+                  <input
+                    id="set-author-name"
+                    className="set-input"
+                    type="text"
+                    value={authorName.value}
+                    placeholder={authorName.fallback}
+                    maxLength={AUTHOR_NAME_MAX}
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(e) => setAuthorName((prev) => ({ ...prev, value: e.target.value }))}
+                    onBlur={commitAuthorName}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur()
+                    }}
+                  />
+                </div>
+                <Field
+                  label={t('saveLocation')}
+                  value={saveDir || '—'}
+                  valueTitle={saveDir}
+                  action={
+                    <button className="set-btn" onClick={changeSaveDir}>
+                      {t('setChange')}
+                    </button>
+                  }
+                />
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setExcludedFolders')}</div>
+                      <div className="set-field-desc">{t('setExcludedFoldersDesc')}</div>
+                    </div>
+                  </div>
+                  <button className="set-btn" onClick={() => void addExcludedFolder()}>
+                    {t('setExcludedFoldersAdd')}
+                  </button>
+                </div>
+                {excludedFolders.length === 0 ? (
+                  <div className="set-field-desc">{t('setExcludedFoldersEmpty')}</div>
+                ) : (
+                  excludedFolders.map((folder) => (
+                    <div key={folder} className="set-field">
+                      <div className="set-field-text">
+                        <div className="set-field-stack">
+                          <div className="set-field-label" title={folder}>
+                            {folder}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        className="set-btn"
+                        aria-label={t('setAiEndpointRemove')}
+                        onClick={() => void removeExcludedFolder(folder)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))
+                )}
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setAutoSave')}</div>
+                      <div className="set-field-desc">{t('setAutoSaveDesc')}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="set-switch"
+                    role="switch"
+                    aria-checked={autoSaveOn}
+                    aria-label={t('setAutoSave')}
+                    onClick={() => {
+                      const next = !autoSaveOn
+                      setAutoSaveOn(next)
+                      void window.aiOffice.setAutoSaveDefault?.(next).catch(() => {})
+                    }}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <label className="set-field-label" htmlFor="set-pdf-default-zoom">
+                        {t('setPdfDefaultZoom')}
+                      </label>
+                      <div className="set-field-desc">{t('setPdfDefaultZoomDesc')}</div>
+                    </div>
+                  </div>
+                  <select
+                    id="set-pdf-default-zoom"
+                    className="set-input"
+                    value={pdfDefaultZoom}
+                    onChange={(e) => {
+                      const next = e.target.value as PdfDefaultZoom
+                      setPdfDefaultZoom(next)
+                      void window.aiOffice.setPdfDefaultZoom?.(next).then(setPdfDefaultZoom)
+                    }}
+                  >
+                    <option value="width">{t('setPdfDefaultZoomWidth')}</option>
+                    <option value="page">{t('setPdfDefaultZoomPage')}</option>
+                    <option value="last">{t('setPdfDefaultZoomLast')}</option>
+                  </select>
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <div className="set-field-stack">
+                      <div className="set-field-label">{t('setLegacyImportPrompt')}</div>
+                      <div className="set-field-desc">{t('setLegacyImportPromptDesc')}</div>
+                    </div>
+                  </div>
+                  <button
+                    className="set-switch"
+                    role="switch"
+                    aria-checked={legacyImportPrompt}
+                    aria-label={t('setLegacyImportPrompt')}
+                    onClick={() => {
+                      const next = !legacyImportPrompt
+                      setLegacyImportPrompt(next)
+                      void window.aiOffice.setLegacyImportPrompt?.(next).then(setLegacyImportPrompt)
+                    }}
+                  />
+                </div>
+                <div className="set-field">
+                  <div className="set-field-text">
+                    <label className="set-field-label">{t('csvImportLimit')}</label>
+                  </div>
+                  <Dropdown
+                    className="set-dd"
+                    value={String(csvLimitMb)}
+                    ariaLabel={t('csvImportLimit')}
+                    options={CSV_IMPORT_LIMIT_CHOICES_MB.map((mb) => ({
+                      value: String(mb),
+                      label: `${mb} MB`,
+                    }))}
+                    onPick={(v) => {
+                      const mb = Number(v)
+                      if (!Number.isInteger(mb)) return
+                      setCsvLimitMb(mb)
+                      void window.aiOffice.setCsvImportLimit?.(mb)
+                    }}
                   />
                 </div>
                 {defaultApp && defaultApp.state !== 'unsupported' && (
@@ -2134,35 +2357,7 @@ export function SettingsModal({
                     </button>
                   </div>
                 )}
-                <Field
-                  label={t('saveLocation')}
-                  value={saveDir || '—'}
-                  valueTitle={saveDir}
-                  action={
-                    <button className="set-btn" onClick={changeSaveDir}>
-                      {t('setChange')}
-                    </button>
-                  }
-                />
-                <div className="set-field">
-                  <div className="set-field-text">
-                    <div className="set-field-stack">
-                      <div className="set-field-label">{t('setAutoSave')}</div>
-                      <div className="set-field-desc">{t('setAutoSaveDesc')}</div>
-                    </div>
-                  </div>
-                  <button
-                    className="set-switch"
-                    role="switch"
-                    aria-checked={autoSaveOn}
-                    aria-label={t('setAutoSave')}
-                    onClick={() => {
-                      const next = !autoSaveOn
-                      setAutoSaveOn(next)
-                      void window.aiOffice.setAutoSaveDefault?.(next).catch(() => {})
-                    }}
-                  />
-                </div>
+                <h4 className="set-pane-subtitle">{t('setGrpStartup')}</h4>
                 <div className="set-field">
                   <div className="set-field-text">
                     <div className="set-field-stack">
@@ -2210,6 +2405,7 @@ export function SettingsModal({
             {section === 'about' && (
               <>
                 <h3 className="set-pane-title">{t('setSecAbout')}</h3>
+                <p className="set-pane-desc">{t('setAboutSub')}</p>
                 <Field label={t('versionLabel')} value={appVersion || '—'} />
                 {updateState && (
                   <div className="set-field">

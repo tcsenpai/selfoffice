@@ -1,7 +1,7 @@
 // The slicing engine: greedy page breaking of measured blocks into page slices
 // (F2 model with table-row and line-level placement), plus page lookups.
 import { alignedOffset } from './editor/anchor-geometry'
-import { FOOTNOTE_SEPARATOR_H } from './line-metrics'
+import { noteSeparatorPx } from './line-metrics'
 import type {
   BlockBox,
   PageSlice,
@@ -238,6 +238,8 @@ function cutOnRowSeam(table: BlockBox, y: number): boolean {
 const BAND_KEEP_MIN_H = 14
 /** narrowest side gap text still wraps into beside a picture (px) */
 const WRAP_SLIVER_PX = 36
+// a shape-outside float still narrows a line that starts within a pixel of its bottom
+const SIDE_HANG_CLEAR_PX = 1
 
 export function computePageSlices(
   blocks: BlockBox[],
@@ -559,6 +561,8 @@ export function computeSectionedSlicesF2(
   let pendingBandBottom = 0
   // a side-wrapped drawing's overflow: the turning block is carried past it (floatCarries)
   let pendingBandCarry = false
+  // a block turning at its own top beside a side drawing that fits the page opens the next page past it
+  let sideHangBottom = 0
   let curFirstOfSection = true
   const bottomSlack = () => pageBottomSlackPx(geomOf(curSection), curFirstOfSection, curPageNo)
   let curBlockNotes = false
@@ -573,6 +577,11 @@ export function computeSectionedSlicesF2(
 
   // first block index of the current region (balancing walks this range for line boundaries)
   let regionStartBi = 0
+  // what the page's footnote area takes from the current column beyond the notes
+  // charged in it (SliceOutputs.noteReserve), and from every column of the page for
+  // the notes it opens with (SliceOutputs.notePage)
+  let colNoteReserve = 0
+  let pageNoteShift = 0
   // an explicit column break inside the region disqualifies it from balancing
   // ("any effective page breaks stop the balancing act"); natural overflow turns
   // are re-distributed by the balance pass
@@ -594,6 +603,8 @@ export function computeSectionedSlicesF2(
       ...(headerH > 0 ? { repeatHeader: { top: headerTop, height: headerH } } : {}),
     })
     usedInCol = headerH
+    colNoteReserve =
+      (page.regions.length === 1 && out?.noteReserve?.get(noteReserveKey(pageStart, colIdx))) || 0
   }
   // open a new region at the current page's regionTop (column count/height per section)
   const openRegion = (y: number, section: number, headerH = 0, headerTop = 0) => {
@@ -612,6 +623,19 @@ export function computeSectionedSlicesF2(
     pushColumn(y, headerH, headerTop)
   }
   const startPage = (y: number, section: number, headerH = 0, headerTop = 0) => {
+    const lead = blocks[curBi]
+    if (
+      pendingBandBottom <= 0 &&
+      lead &&
+      // a natural break drops the padded space before: the page opens below it
+      y >= lead.top - 0.5 &&
+      y <= lead.top + (lead.padBeforePx ?? 0) + 0.5 &&
+      sideHangBottom > y - (lead.carryAppliedPx ?? 0) + 0.5
+    ) {
+      pendingBandBottom = sideHangBottom + SIDE_HANG_CLEAR_PX
+      pendingBandCarry = true
+    }
+    sideHangBottom = 0
     // a bandKeep block overflowed the closing page: the next page starts below
     // the true box bottom, or the preview window would cut the box and re-pin it
     if (pendingBandBottom > 0) {
@@ -633,6 +657,8 @@ export function computeSectionedSlicesF2(
     regionTop = 0
     pagePlaced = false
     pageFirstBi = curBi
+    const opened = out?.notePage?.(blocks[curBi], y, section, pages.length === 0)
+    pageNoteShift = opened?.shiftPx ?? 0
     // the section's first page renders the titlePg header/footer variant, so it
     // gets its own capacity (same "first page" rule as sectionFirstPages)
     const continued = (midPageStart.get(section) ?? Infinity) < y - 0.5
@@ -653,7 +679,7 @@ export function computeSectionedSlicesF2(
     curFirstOfSection = firstOfSection
     pages.push({ section, regions: [], ...(continued ? { continued: true } : {}) })
     openRegion(y, section, headerH, headerTop)
-    pageNoteSepPx = curBlockNotes ? FOOTNOTE_SEPARATOR_H : 0
+    pageNoteSepPx = curBlockNotes || opened?.withNotes ? noteSeparatorPx('footnote') : 0
     pageFloatBottom = 0
   }
   // advance on overflow: change column if not the last, turn the page on the last (headerH/headerTop: table header repeated at column top after a table break)
@@ -669,12 +695,14 @@ export function computeSectionedSlicesF2(
   /**
    * Word column balancing: a multi-column region closed mid-page by a continuous
    * column-count change redistributes its single-column content across the columns.
-   * Word fills line quotas left to right — target = ceil(visible lines / cols) per
-   * column, empty paragraph marks flow but don't count, and widow/orphan atomicity
-   * keeps short paragraphs whole (trailing columns may stay empty). Explicit column
-   * breaks disable it ("any effective page breaks stop the balancing act"), as do
-   * tables (row structure, v1). Mutates the current region's entries/height;
-   * returns the balanced region height, or null when not applicable.
+   * Every paragraph mark is content (trailing ones included); a column fills up
+   * to its share of the height and stops at the last boundary within it (half a
+   * line of tolerance for the rounding Word's line quota allows), and widow/orphan
+   * atomicity keeps short paragraphs whole (trailing columns may stay empty).
+   * Explicit column breaks disable it ("any effective page breaks stop the
+   * balancing act"), as do tables (row structure, v1). Mutates the current
+   * region's entries/height; returns the balanced region height, or null when
+   * not applicable.
    */
   const tryBalanceRegion = (endBi: number, endY: number): number | null => {
     const page = pages[pages.length - 1]
@@ -685,9 +713,8 @@ export function computeSectionedSlicesF2(
     const colWs = geomOf(region.section).colWidths
     if (colWs && colWs.length === region.cols) return balanceUnequal(region, endBi, endY, colWs)
     // boundary units: block tops always cuttable; in-block line starts cuttable
-    // per widow/orphan atomicity. Each unit carries the counted content height of
-    // its piece (0 for empty paragraph marks — they flow but don't add quota)
-    type Unit = { y: number; h: number; cut: boolean }
+    // per widow/orphan atomicity. Each unit carries the height of its piece
+    type Unit = { y: number; h: number; cut: boolean; line?: number }
     const units: Unit[] = []
     // trailing whitespace before the closing block (space-after / inter-section
     // spacing) must not inflate the last column's extent
@@ -698,8 +725,7 @@ export function computeSectionedSlicesF2(
       if (b.floated) continue
       if (b.top + b.height < startY + 0.01 || b.top > endY - 0.01) continue
       const bottom = Math.min(b.top + b.height, endY)
-      // trailing empty paragraph marks are absorbed (they don't extend the region)
-      if (!b.emptyPara) contentEnd = Math.max(contentEnd, bottom)
+      contentEnd = Math.max(contentEnd, bottom)
       const minKeep = b.widowControl !== false ? 2 : 1
       const lbs = b.lineBoxes && b.lineBoxes.length > 0 ? b.lineBoxes : null
       const n = lbs ? lbs.length : 1
@@ -713,7 +739,8 @@ export function computeSectionedSlicesF2(
         const y = Math.max(rawY, startY)
         units.push({
           y,
-          h: b.emptyPara ? 0 : Math.max(next - y, 0),
+          h: Math.max(next - y, 0),
+          ...(lbs ? { line: lbs[k].height } : {}),
           cut: rawY >= startY - 0.01 && (k === 0 || (k >= minKeep && n - k >= minKeep)),
         })
       }
@@ -721,17 +748,37 @@ export function computeSectionedSlicesF2(
     const countedH = units.reduce((s, u) => s + u.h, 0)
     if (countedH <= 0.01 || contentEnd - startY <= 0.01) return null
     const target = countedH / region.cols
+    const lineHs = units.filter((u) => u.line).map((u) => u.line!)
+    const lineH = lineHs.length
+      ? lineHs.sort((x, y) => x - y)[lineHs.length >> 1]
+      : Math.min(...units.filter((u) => u.h > 0).map((u) => u.h))
+    const slack = lineH / 2 + 0.01
     const cuts: number[] = []
-    let acc = 0
     let prevCut = startY
-    for (const u of units) {
-      if (cuts.length >= region.cols - 1) break
-      if (acc >= target - 0.01 && u.cut && u.y > prevCut + 0.01) {
-        cuts.push(u.y)
-        prevCut = u.y
-        acc = 0
+    // each column closes at the last boundary within its share; only when the
+    // first boundary already overshoots (an unsplittable opener) does it take
+    // that. Content that fits the share stays, leaving the remaining columns empty
+    for (let c = 0, i = 0; c < region.cols - 1; c++) {
+      let acc = 0
+      let chosen = -1
+      let over = false
+      for (let j = i; j < units.length; j++) {
+        const u = units[j]
+        if (u.cut && u.y > prevCut + 0.01) {
+          if (acc > target + slack) {
+            over = true
+            if (chosen < 0) chosen = j
+            break
+          }
+          chosen = j
+        }
+        acc += u.h
       }
-      acc += u.h
+      if (!over && acc <= target + slack) break
+      if (chosen < 0) break
+      cuts.push(units[chosen].y)
+      prevCut = units[chosen].y
+      i = chosen
     }
     while (cuts.length < region.cols - 1) cuts.push(endY) // trailing empty columns
     region.entries = [region.entries[0], ...cuts.map((y) => ({ y }))]
@@ -772,10 +819,10 @@ export function computeSectionedSlicesF2(
       if (b.top + b.height < startY + 0.01 || b.top > endY - 0.01) continue
       const y = Math.max(b.top, startY)
       const bottom = Math.min(b.top + b.height, endY)
-      if (!b.emptyPara) contentEnd = Math.max(contentEnd, bottom)
+      contentEnd = Math.max(contentEnd, bottom)
       pieces.push({
         y,
-        h: b.emptyPara ? 0 : Math.max(bottom - y, 0),
+        h: Math.max(bottom - y, 0),
         ...(b.fixedWidthPx === undefined && b.widthPx ? { w: b.widthPx } : {}),
         cut: b.top >= startY - 0.01,
         b,
@@ -887,7 +934,7 @@ export function computeSectionedSlicesF2(
   }
 
   // usable column capacity: the page's footnote separator strip is not placeable
-  const capColH = () => colH - pageNoteSepPx
+  const capColH = () => colH - pageNoteSepPx - colNoteReserve - pageNoteShift
   // capacity of a fresh page for the CURRENT block: the separator only follows
   // blocks that carry footnotes (empty-page / one-page-height checks). A block
   // of a section other than the page's owner would open that section's first
@@ -907,12 +954,31 @@ export function computeSectionedSlicesF2(
             pageCapacityPx(g, !continued, pageNoAfter(curPageNo, last?.section ?? -1, curSection)),
             1,
           )
-    return fresh - (curBlockNotes ? FOOTNOTE_SEPARATOR_H : 0)
+    return fresh - (curBlockNotes ? noteSeparatorPx('footnote') : 0)
+  }
+  // equal-width column seams the canvas cannot paint a line cut at push the
+  // paragraph whole (see _placeParaBlock). A seamCuts section cuts like Word
+  // at a seam inside the page (the mixed-column painter shows the paragraph
+  // as one multicol box), a seamTurns one also at the page turn from its last
+  // column to the next page's first (the painter's turn shape); a block the
+  // painter has no cut shape for (noSeamCut) moves whole at both
+  const noCutColH = (block: BlockBox): (() => number) | undefined => {
+    const g = geomOf(curSection)
+    const painted = g.seamCuts && !block.noSeamCut && (colIdx + 1 < colCount || g.seamTurns)
+    return colCount > 1 && g.colWidths === undefined && !painted
+      ? () => Math.min(capColH(), freshColH())
+      : undefined
   }
   // whether height h fits in the current column (runaway degrade: everything fits)
   const fits = (h: number): boolean => runaway || usedInCol + h <= capColH() + 0.01
   // whether the current column is empty (just changed columns or at column top)
   const colEmpty = () => usedInCol <= 0.01
+  // a fresh top: the column is empty AND nothing sits above it on this page. A
+  // continuous section moves its column top below the text above it, so its
+  // start is empty but not fresh: a block that does not fit there turns the page
+  // instead of running off it (Word: continuous sections that run off a page go
+  // onto the next; only a block with nothing above it on the page overflows)
+  const freshTop = () => usedInCol <= 0.01 && regionTop <= 0.01
   // whether the current page is entirely blank (guards forced breaks against empty pages)
   // a zero-height break carrier (floating anchor paragraph) still owns its page
   let pagePlaced = false
@@ -959,7 +1025,35 @@ export function computeSectionedSlicesF2(
     const block = blocks[bi]
     curBi = bi
     curBlockNotes = (block.footnoteExtraPx ?? 0) > 0
-    if (curBlockNotes) pageNoteSepPx = FOOTNOTE_SEPARATOR_H
+    if (curBlockNotes) pageNoteSepPx = noteSeparatorPx('footnote')
+    const hung = blocks[bi - 1]
+    if (hung?.sideFloatBottom !== undefined) {
+      // the hung block's height swallows an applied spacer: measure from the natural top
+      const carried = block.carryAppliedPx ?? 0
+      const hang = hung.sideFloatBottom - (block.top - carried)
+      if (hang > 0 && fits(hang + SIDE_HANG_CLEAR_PX - carried))
+        sideHangBottom = Math.max(sideHangBottom, hung.sideFloatBottom)
+    }
+    // off the drawing the carried block may fit again; dropping the carry would put it back
+    // beside it — unless it fits there too: beside the drawing it grows by the hang at most.
+    // The hang stays armed: a later turn at the block's top re-emits the carry like the spacer-less pass
+    if (
+      block.carryAppliedPx &&
+      sideHangBottom > block.top - block.carryAppliedPx + 0.5 &&
+      (block.section ?? curSection) === curSection &&
+      !colEmpty() &&
+      !(pendingBreak || block.breakBefore || pendingExtraBreaks || block.extraBreaksBefore) &&
+      !(pendingColBreak || block.colBreakBefore)
+    ) {
+      const natural = block.top - block.carryAppliedPx
+      const besideH =
+        block.height + (sideHangBottom - natural) + (block.lineBoxes?.[0]?.height ?? 0)
+      if (!fits(besideH - block.carryAppliedPx)) {
+        const pad = block.padBeforePx ?? 0
+        startPage(block.top + pad, curSection)
+        usedInCol -= pad
+      }
+    }
 
     // section change
     const bSection = block.section ?? curSection
@@ -1016,7 +1110,7 @@ export function computeSectionedSlicesF2(
           let bottom = start
           for (let i = regionStartBi; i < bi; i++) {
             const b = blocks[i]
-            if (b.floated || (balancedH !== null && b.emptyPara)) continue
+            if (b.floated) continue
             if (b.top >= end - 0.01 || b.top + b.height <= start + 0.01) continue
             bottom = Math.max(bottom, Math.min(b.top + b.height - (b.spaceAfterPx ?? 0), end))
           }
@@ -1417,7 +1511,15 @@ export function computeSectionedSlicesF2(
       // a keepNext chain placed just above must keep its anchor: stay and clip
       // into the remainder (the chain head already pushed the pair together)
       const keptWithPrev = bi > 0 && blocks[bi - 1].keepNext === true
-      if (!keptWithPrev && !colEmpty() && !fits(block.height - (block.spaceAfterPx ?? 0))) {
+      // a column below a continuous break is not a fresh top: move on until one is
+      for (
+        let turns = 0;
+        !keptWithPrev &&
+        !freshTop() &&
+        !fits(block.height - (block.spaceAfterPx ?? 0)) &&
+        turns < 64;
+        turns++
+      ) {
         advance(block.top, curSection)
       }
       out?.oversizeClips?.push({
@@ -1512,7 +1614,7 @@ export function computeSectionedSlicesF2(
           )
           // the head row's notes open the page's footnote area: the table will
           // charge that separator strip, so the chain must demand it too
-          if (head.notesPx && !pageNoteSepPx) anchorNeedH += FOOTNOTE_SEPARATOR_H
+          if (head.notesPx && !pageNoteSepPx) anchorNeedH += noteSeparatorPx('footnote')
         } else if (anchorBlock.oversizeLineH !== undefined) {
           // an oversized anchor clips to whatever remains below the chain, so it
           // demands the rest of a fresh column: the chain pushes and the pair
@@ -1524,7 +1626,9 @@ export function computeSectionedSlicesF2(
           anchorNeedH = anchorBlock.spaceBeforePx ?? 0
           for (let li = 0; li < need; li++) anchorNeedH += aLines[li].height
         } else {
-          anchorNeedH = anchorBlock.height // no line data yet (first pass): conservative
+          // no line data: a single-line anchor never gets any (no break points),
+          // so demand its text height; its space-after may overflow the bottom
+          anchorNeedH = anchorBlock.height - (anchorBlock.spaceAfterPx ?? 0)
         }
       }
 
@@ -1582,9 +1686,15 @@ export function computeSectionedSlicesF2(
         for (let n = 0; n < ls.length - minL; n++) h += ls[n].height
         return b.height - h > freshColH() ? undefined : h
       }
+      // a column of a region opened mid-page (continuous column change) is no
+      // fresh column: Word keeps the chain together there and moves it on until
+      // a column at the page top takes it (probe 2026-12-05: a keepNext heading
+      // 50px above the footer in a two-column region opens the next page with
+      // its paragraph instead of staying alone in the left column)
+      const fullCol = () => regionTop <= 0.01
       let avail = capColH() - usedInCol
       let used = 0
-      let colTop = colEmpty()
+      let colTop = colEmpty() && fullCol()
       let segStart = bi
       chain: for (let k = bi; k <= effectiveChainEnd; k++) {
         const b = blocks[k]
@@ -1633,12 +1743,12 @@ export function computeSectionedSlicesF2(
             break chain
           }
           // the chain head opens the column: its padded space-before is dropped
-          const moved = !colEmpty()
+          const moved = !colEmpty() || !fullCol()
           if (moved) advancePastPad()
-          avail = freshColH()
+          avail = fullCol() ? freshColH() : capColH()
           used = moved ? -(block.padBeforePx ?? 0) : 0
           for (let j = bi; j < k; j++) used += blocks[j].height
-          colTop = true
+          colTop = fullCol()
         }
         // the run already opens its column: the keep is dropped here
         if (used + b.height - (b.spaceAfterPx ?? 0) - (b.lineLeadPx ?? 0) <= avail + 0.01) {
@@ -1677,9 +1787,7 @@ export function computeSectionedSlicesF2(
           curSection,
           colCount > 1,
           (y, section) => startPage(breakY(y), section),
-          colCount > 1 && geomOf(curSection).colWidths === undefined
-            ? () => Math.min(capColH(), freshColH())
-            : undefined,
+          noCutColH(block),
         )
         queueBreakAfter(block)
         if (block.colBreakAfter) pendingColBreak = true
@@ -1694,7 +1802,11 @@ export function computeSectionedSlicesF2(
     // 2026-09-05, sas2 079 p5)
     if (block.keepLines && !innerBroken(block)) {
       const textH = block.height - spaceAfterPx - (block.lineLeadPx ?? 0)
-      if (!fits(textH) && textH <= freshColH() && !colEmpty()) {
+      for (
+        let turns = 0;
+        !fits(textH) && textH <= freshColH() && !freshTop() && turns < 64;
+        turns++
+      ) {
         advancePastPad()
       }
       if (!fits(textH)) {
@@ -1740,14 +1852,12 @@ export function computeSectionedSlicesF2(
       freshColH(),
       fits,
       place,
-      colEmpty,
+      freshTop,
       advance,
       curSection,
       colCount > 1,
       (y, section) => startPage(breakY(y), section),
-      colCount > 1 && geomOf(curSection).colWidths === undefined
-        ? () => Math.min(capColH(), freshColH())
-        : undefined,
+      noCutColH(block),
     )
     queueBreakAfter(block)
     if (block.colBreakAfter) pendingColBreak = true
@@ -1910,6 +2020,19 @@ export function planRowSplit(
         if (end - fit < 2) fit = end - 2
         if (start >= j && fit - start < 2) fit = start
       }
+      // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a
+      // hyphenated line, in a cell as in the body (MS-DOCX 2.3.8): the line
+      // moves on, and the orphan rule then judges what stays behind. Word's
+      // print PDF of a journal manuscript moves a whole abstract row (2 lines of room, the
+      // second ending "fol-") to the next page.
+      if (fit > j && fit < c.lines.length && c.hyphenEnd?.[fit - 1]) {
+        while (fit > j && c.hyphenEnd[fit - 1]) fit--
+        if (widow && fit > j && c.paraOf[fit - 1] === c.paraOf[fit]) {
+          let start = fit
+          while (start > 0 && c.paraOf[start - 1] === c.paraOf[fit]) start--
+          if (start >= j && fit - start < 2) fit = start
+        }
+      }
       // a forced cut (a page-break-before paragraph inside a cell) splits at
       // the first line at or below it, ahead of the widow logic: the
       // instruction demands a page there regardless of what fits. It only ever
@@ -2053,7 +2176,9 @@ function firstLegalCut(
     if (c.lines.length === 0) continue
     let n = 0
     while (n < c.lines.length && c.paraOf[n] === c.paraOf[0]) n++
-    const keep = !widow ? 1 : n >= 4 ? 2 : n
+    let keep = !widow ? 1 : n >= 4 ? 2 : n
+    // no fragment ends on a hyphenated line (useWord2013TrackBottomHyphenation)
+    while (keep < n && c.hyphenEnd?.[keep - 1]) keep++
     const after = keep === n && n < c.lines.length ? childAfter(c, c.childOf[n - 1]) : 0
     cut = Math.max(cut, c.lines[keep - 1][1] + after)
   }
@@ -2273,8 +2398,20 @@ function _placeTable(
         }
         turnedForMinH = true
       }
+      // a can't-split row taller than a page cannot stay whole anywhere: Word
+      // moves it to a new page when it starts below text and splits it where
+      // that page ends; an exact row has no cut points and stays atomic
+      const tallCantSplit = !!row.cantSplit && row.height > contentH + 0.01
+      if (tallCantSplit && !pageEmpty() && !turnedForMinH) {
+        if (turnBeforeRow(ri, repeatH)) {
+          ri = -1
+          continue
+        }
+        turnedForMinH = true
+      }
+      const splittable = !row.cantSplit || tallCantSplit
       const keepWhole = row.isHeader && ri < leadHeaderRows && row.height <= contentH + 0.01
-      if (row.cells && !row.cantSplit && !keepWhole && onRowSplit) {
+      if (row.cells && splittable && !keepWhole && onRowSplit) {
         let firstFragment = true
         const turn = (placed: number, y: number) => {
           // the notes ride the first fragment (the references sit in the row head)
@@ -2307,12 +2444,12 @@ function _placeTable(
           continue
         }
       }
-      let cuts = !row.cantSplit && !keepWhole && row.cutYs ? [...row.cutYs] : []
+      let cuts = splittable && !keepWhole && row.cutYs ? [...row.cutYs] : []
       let segTurns = 0
       let lastTurnPrev = 0
       // an authored break among the cuts turns the page even when the segment
       // would fit (a single-cell row has no cell boxes, so this is its only path)
-      const forced = !row.cantSplit && !keepWhole ? (row.forcedCuts ?? []) : []
+      const forced = splittable && !keepWhole ? (row.forcedCuts ?? []) : []
       const placeSegments = (bounds: number[]) => {
         let prev = 0
         for (const cut of bounds) {
@@ -2361,7 +2498,7 @@ function _placeTable(
       // rows keep the fill glued to the last segment: a clipped fill would desync
       // bookkeeping from DOM height, leaking shading/empty rows past the page edge.
       if (row.height > contentH + 0.01) {
-        if (!row.cantSplit && contentEnd > contentH) {
+        if (splittable && contentEnd > contentH) {
           // A fixed-height row can be taller than a page while containing only one
           // text band, so DOM line sampling may provide too few natural cuts. Keep
           // every segment page-sized; natural inter-band cuts remain preferred and
@@ -2461,6 +2598,17 @@ export function keepDemandLines(widowOn: boolean, nLines: number): number {
   return nLines <= 3 ? nLines : 2
 }
 
+/**
+ * The first line of the next page when the page may not end in a hyphenated
+ * line: lines move on until the last one left ends in a whole word; -1 (move
+ * the paragraph) when fewer than `minKeep` lines would stay behind.
+ */
+export function bottomLineWhole(lineBoxes: LineBox[], splitLine: number, minKeep: number): number {
+  let split = splitLine
+  while (split > 0 && lineBoxes[split - 1].hyphenEnd) split--
+  return split >= minKeep ? split : -1
+}
+
 function _placeParaBlock(
   block: BlockBox,
   lineBoxes: LineBox[] | null,
@@ -2476,7 +2624,9 @@ function _placeParaBlock(
   multiCol = false,
   forcePage?: (y: number, section: number) => void,
   /** live capacity of the column a whole push would land in, when line cuts must
-   *  be avoided (equal-width multi-column seams: the painter has no cut realization) */
+   *  be avoided (equal-width multi-column seams the painter cannot realize a cut
+   *  at: every seam of a uniform-multicol canvas, a page turn of a mixed one
+   *  without seamTurns) */
   noCutColH?: () => number,
 ) {
   if (
@@ -2512,7 +2662,12 @@ function _placeParaBlock(
     place(-pad)
   }
   const pushWhole = (): void => {
-    if (!pageEmpty()) newPagePastPad()
+    // the next column can sit below a continuous break too: move on until the
+    // paragraph fits or the column top is fresh
+    for (let turns = 0; !pageEmpty() && turns < 64; turns++) {
+      newPagePastPad()
+      if (fits(totalH - spaceAfterPx - lead)) break
+    }
     place(totalH)
   }
 
@@ -2647,10 +2802,17 @@ function _placeParaBlock(
     splitLine = -1
   }
 
-  // equal-width column seam: the mixed-column painter places blocks whole into
-  // the column containing their top (column-layout v1), so a line cut here has
-  // no paint realization — the head column's tail runs under the seam band and
-  // the next column opens with a hole where the tail was reserved. Push the
+  // Word 2013+ (useWord2013TrackBottomHyphenation) ends no page on a hyphenated
+  // word: the line moves on with the rest of the paragraph, under the same
+  // orphan minimum (a manuscript's Word print PDF: 8 pages leave that line's room empty,
+  // none of 32 ends in a hyphen)
+  if (splitLine > 0 && lineBoxes[splitLine - 1].hyphenEnd) {
+    splitLine = bottomLineWhole(lineBoxes, splitLine, widowOn ? 2 : 1)
+  }
+
+  // equal-width column seam without a paint realization for a line cut (see
+  // noCutColH): the head column's tail would run under the seam band and the
+  // next column open with a hole where the tail was reserved. Push the
   // paragraph whole instead when it fits an empty column of this region
   // (otherwise the cut stays: a push could never fit and would only recreate
   // the overflow). Unequal-width cuts stay: columnLineSplits paints those.
@@ -2672,6 +2834,8 @@ function _placeParaBlock(
     if (spaceAfterPx > 0) place(spaceAfterPx)
   }
 }
+
+const BREAK_SNAP_SLACK_PX = 1
 
 /**
  * Mid-paragraph page breaks (w:br type=page with text on both sides): the text
@@ -2700,7 +2864,9 @@ function _placeBrokenPara(
   const footnoteExtra = block.footnoteExtraPx ?? 0
   const textH = block.height - spaceBeforePx - spaceAfterPx - footnoteExtra
   const snap = (y: number): number => {
-    const lb = lineBoxes?.find((l) => l.offsetInBlock <= y && y < l.offsetInBlock + l.height)
+    // a line top derived from pixel-snapped ink rects lands up to 0.75px above the real one
+    const at = y + BREAK_SNAP_SLACK_PX
+    const lb = lineBoxes?.find((l) => l.offsetInBlock <= at && at < l.offsetInBlock + l.height)
     return lb ? lb.offsetInBlock : y
   }
   const snapped = [...new Set((block.innerBreaks ?? []).map(snap))]
@@ -2737,7 +2903,20 @@ function _placeBrokenPara(
       noteBands: bands?.length ? bands : undefined,
       footnoteExtraPx: segNotes || undefined,
     }
-    if (!first && !pageEmpty()) forcePage(seg.top, curSection)
+    // the text after a leading break keeps its space before at the new page top: the
+    // window opens that far up the (blank) break line and the margin above it, which
+    // the DOM lays out collapsed into the previous block's space after
+    const lead =
+      i === 1 && block.leadingBreakCut
+        ? Math.min(
+            block.breakLeadSpacePx ?? 0,
+            segStart + Math.max(spaceBeforePx, block.marginBeforePx ?? 0),
+          )
+        : 0
+    if (!first && !pageEmpty()) {
+      forcePage(seg.top - lead, curSection)
+      if (lead > 0) place(lead)
+    }
     // a leading break's own line never pushes the paragraph: Word ends the
     // page right there even when the line does not fit the remainder (probe
     // 2026-10-27: 6.8pt left, the text starts the next page, no blank sheet)
@@ -2848,6 +3027,10 @@ export function pageAt(slices: ReadonlyArray<{ start: number }>, y: number): num
   }
   return page
 }
+
+/** key of a text column in SliceOutputs.noteReserve: where its page starts in the flow, and its index */
+export const noteReserveKey = (pageStart: number, column: number): number =>
+  Math.round(pageStart * 10) * 16 + column
 
 /** 0-based page a block or line top belongs to: a top sitting on a page
  *  boundary (within `tol`) opens that page rather than closing the previous one */

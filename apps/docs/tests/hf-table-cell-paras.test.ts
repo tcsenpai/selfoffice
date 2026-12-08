@@ -5,6 +5,7 @@ import {
   hfFloatPagePos,
   hfHasVisibleContent,
   hfImageHangsOnPara,
+  hfRowBoxLeftPx,
   hfStripGeom,
   hfTextBoxStyle,
   hfWashoutFilter,
@@ -401,9 +402,9 @@ describe('empty header paragraphs', () => {
       paras: [{ runs }],
     })
     const def = estimateHfHeight(part([{ text: '' }]), 600)
-    expect(def).toBeCloseTo(10.5 * (96 / 72) * 1.22, 3)
+    expect(def).toBeCloseTo(10.5 * (96 / 72) * 1.2207, 3)
     const sized = estimateHfHeight(part([{ text: ' ', sizeHalfPoints: 36 }]), 600)
-    expect(sized).toBeCloseTo(18 * (96 / 72) * 1.22, 3)
+    expect(sized).toBeCloseTo(18 * (96 / 72) * 1.2207, 3)
   })
 })
 
@@ -611,7 +612,7 @@ describe('cell paragraph line factor and row-anchored pictures', () => {
   it('sizes a cell line by the declared face factor, not the substitute metrics', () => {
     const runs = [{ text: 'MONTEZ AZULEZ', fontAscii: 'Century Gothic', sizeHalfPoints: 32 }]
     const style = hfCellParaStyle(undefined, undefined, runs)
-    expect(style['--doc-line-factor']).toBe('1.226')
+    expect(style['--doc-line-factor']).toBe('1.2261')
     expect(style.lineHeight).toContain('var(--doc-line-factor')
     expect(hfCellParaStyle(undefined, undefined, [{ text: 'plain' }])).toEqual({
       direction: 'ltr',
@@ -659,5 +660,23 @@ describe('cell paragraph line factor and row-anchored pictures', () => {
     // margin band: x = marginLeft + posXPx, strip-relative = posXPx
     expect(hosted.style.left).toBe('606px')
     expect(el.querySelector('.page-hf-images')).toBeNull()
+    // a row hung into the margin by its table indent carries the picture with it
+    const hung: HeaderFooter = {
+      text: '',
+      paras: [{ runs: [] }, { ...value.paras![1], row: { indentTwips: -600 } }],
+    }
+    const moved = makeGapHfEl({
+      kind: 'header',
+      value: hung,
+      images: [img],
+      pageNo: 1,
+      pageTotal: 1,
+      geom,
+    }).querySelector<HTMLElement>('.page-hf-row.page-hf-anchor > img')!
+    expect(moved.style.left).toBe('646px')
+    // a floated row keeps a cell-measured picture at its cell: only the baked indent comes off
+    const floated = { indentTwips: -600, float: { xTwips: 1500 } }
+    expect(hfRowBoxLeftPx(floated, { kind: 'header', columnPx: 600 }, true)).toBe(-40)
+    expect(hfRowBoxLeftPx(floated, { kind: 'header', columnPx: 600 })).toBe(100)
   })
 })

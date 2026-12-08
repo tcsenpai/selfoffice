@@ -10,6 +10,7 @@ Los modelos y las claves se configuran en Configuración (la fila de cuenta de l
 - **Búsqueda web y medios**: la búsqueda web funciona sin clave (cadena gratuita; los proveedores con clave son opcionales). La generación de imágenes y el análisis de medios siguen desactivados hasta que se configure un proveedor de AI Media.
 - **Endpoints personalizados (BYOK)**: Configuración ▸ IA toma una URL base y una clave API por protocolo: compatible con OpenAI, Anthropic, Gemini, DeepSeek, DashScope (qwen) y más. Las claves se guardan en el archivo de ajustes de la aplicación en este equipo y se envían solo en las cabeceras de la petición. Atlas Cloud figura entre los protocolos integrados.
 - Se puede elegir un modelo distinto por capacidad: chat/generación, generación de imágenes, análisis de imágenes.
+- **MiniMax H3-Image** y **MiniMax H3-Image Highspeed** están disponibles para generar imágenes junto a image-01 (hasta 16 imágenes de referencia por edición).
 - **Probar conexión**: comprueba que el endpoint sea accesible y que el modelo esté visible antes de guardar.
 - Las URL base pueden llevar una ruta y una cadena de consulta (estilo pasarela); las rutas del endpoint se concatenan correctamente.
 

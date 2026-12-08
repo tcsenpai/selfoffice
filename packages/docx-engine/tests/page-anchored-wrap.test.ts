@@ -96,6 +96,36 @@ describe('page-anchored wrapped shapes keep their page position', () => {
     })
   }
 
+  it('bands a narrow page-relative wrapTopAndBottom box starting inside the first line', async () => {
+    // a logo hanging 8 pt under the body top of the first paragraph: Word keeps
+    // the anchor line and flows the next paragraphs below the box
+    const y = MARGIN + 100000
+    const h = 900000
+    const [[box]] = await boxesOf(
+      para(rect({ posH: '5000000', posV: String(y), cx: 1000000, cy: h, wrap: TOP_AND_BOTTOM })),
+    )
+    expect(box.floating).toBe(true)
+    expect(box.pageRelV).toBe(true)
+    expect(box.bandTopPx).toBe(Math.round(100000 / EMU_PER_PX))
+    expect(box.bandBottomPx).toBe(Math.round(100000 / EMU_PER_PX) + Math.round(h / EMU_PER_PX))
+  })
+
+  it('keeps a narrow page-relative wrapTopAndBottom box below the first line in the flow', async () => {
+    const [[box]] = await boxesOf(
+      para(
+        rect({
+          posH: '5000000',
+          posV: String(MARGIN + 400000),
+          cx: 1000000,
+          cy: 900000,
+          wrap: TOP_AND_BOTTOM,
+        }),
+      ),
+    )
+    expect(box.floating).toBeUndefined()
+    expect(box.bandBottomPx).toBeUndefined()
+  })
+
   it('keeps a narrow wrapSquare box covering the body top in the flow (guard)', async () => {
     const [[box]] = await boxesOf(
       para(rect({ posH: '914400', posV: '457200', cx: 1828800, cy: 914400, wrap: SQUARE })),
@@ -265,5 +295,33 @@ describe('page-anchored wrapped shapes keep their page position', () => {
     expect(box.offsetYEmu).toBe(190500)
     expect(box.bandTopPx).toBe(20)
     expect(box.bandBottomPx).toBe(70)
+  })
+
+  // selfoffice#3029: an authorization letter's ID-card frames, two to a row
+  // in the middle of the page; Word lays the paragraphs of the page below them
+  it('marks a mid-page wrapTopAndBottom row for the page obstacle pass', async () => {
+    const frame = (posH: string, wrap: string) =>
+      rect({ posH, posV: '4500000', cx: 2520000, cy: 1440000, wrap, relH: 'column' })
+    const [[left, right]] = await boxesOf(
+      para(frame('72000', TOP_AND_BOTTOM), frame('2772000', TOP_AND_BOTTOM)),
+    )
+    for (const box of [left, right]) {
+      expect(box.floating).toBe(true)
+      expect(box.pageRelV).toBe(true)
+      expect(box.bandBottomPx).toBeUndefined()
+      expect(box.pageBand).toBe(true)
+    }
+    const NONE = '<wp:wrapNone/>'
+    const [[front]] = await boxesOf(para(frame('72000', NONE), frame('2772000', NONE)))
+    expect(front.floating).toBe(true)
+    expect(front.pageBand).toBeUndefined()
+  })
+
+  it('a band the anchor paragraph reserves is not a page obstacle too', async () => {
+    const [[band]] = await boxesOf(
+      para(rect({ posH: '0', posV: '0', cx: PAGE_W, cy: 2000000, wrap: TOP_AND_BOTTOM })),
+    )
+    expect(band.bandBottomPx).toBeDefined()
+    expect(band.pageBand).toBeUndefined()
   })
 })

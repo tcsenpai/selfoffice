@@ -9,25 +9,26 @@
  */
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { textParaLineBox } from '../text-layout/para-line-box'
+import { openDocumentText } from '../text-layout/open-document'
 import {
   asciiOnlyCjkFace,
   autoSpacingPt,
-  cjkDeclaredLineFactor,
+  balancedSpaceOffsets,
+  balancedSpaceWideningOn,
   cjkScriptRanges,
-  cssCsFontFamily,
   cssExactLineCap,
-  cssFontFamily,
   cssGridSpacingPt,
   cssLeadTop,
+  cssAutoLineMult,
   cssLineHeight,
-  cssRunFontFamily,
-  cutAdjustedAlias,
+  cssMinorityRunBox,
   emptyEaSlotHangulFactor,
   facesDiffer,
   fontBoxCss,
   isCjkFontName,
-  isEaLayoutFace,
-  lineHeightFactor,
+  isWhitespaceRun,
+  scaledLatinLineFactor,
+  textInkIsEmoji,
   nonCjkInkRanges,
   paraLineFactorCss,
   runLatinFactorFaces,
@@ -37,11 +38,22 @@ import {
   textHasComplexScript,
   textHasHangul,
   textHasLatinInk,
+  shadowLineGrowthPt,
+  fallbackGlyphRanges,
+} from '../line-metrics'
+import {
+  cjkDeclaredLineFactor,
+  cssCsFontFamily,
+  cssFontFamily,
+  cssRunFontFamily,
+  cutAdjustedAlias,
+  isEaLayoutFace,
+  lineHeightFactor,
   inheritedMarkFace,
   inheritedSlotFace,
   latinViaEastAsiaSlotOn,
   runSlotFaces,
-} from '../line-metrics'
+} from '../text-layout/font-rules'
 import type {
   NoteRun,
   ParaFormat,
@@ -52,18 +64,22 @@ import type {
 } from '@selfoffice/docx-engine'
 import { inferredBidi } from './direction'
 import { t } from '../i18n/locale'
-import { textAlignDecl } from './text-effects'
+import { parseTextShadowAttr, textAlignDecl } from './text-effects'
 import {
   PARA_BORDER_SHADOW,
   paraBorderCss,
   paraBorderLinesWithPad,
+  paraBorderOutset,
+  paraBorderOutsetDecls,
   paraBorderPadding,
   paraBorderPaddingDecls,
   paraBorderShadowDecls,
+  type ParaBorderSideLines,
 } from './para-border-css'
 import { paraFrameCss } from './para-frame'
-import { DK_SIDE, dkBackground, dkBorder } from './dark-page'
+import { DK_SIDE, dkBackground, dkBackgroundImage, dkBorder } from './dark-page'
 import { fillInk } from './shading-ink'
+import { shadingHatchCss } from './shading-hatch'
 import { quarterTurnInsetPx } from './image-rotation'
 
 export type LayoutRunAttrs = {
@@ -76,6 +92,10 @@ export type LayoutRunAttrs = {
   csSize?: number | null
   eaSlotEmpty?: boolean | null
   rawRPr?: string | null
+  /** w:w character scaling, percent */
+  charScalePct?: number | null
+  /** w14:shadow as JSON (marks.ts) */
+  textShadow?: string | null
 }
 
 /** one inline leaf of a paragraph, in document order */
@@ -179,10 +199,13 @@ export function markSizeHalfPoints(
 export function strutHalfPoints(para: LayoutPara): { halfPoints: number; mixed: boolean } | null {
   let min: number | null = null
   let mixed = false
-  for (const r of para.runs) {
-    if (r.kind !== 'text') continue
-    // space-only runs never size a line (Word probe 2026-09-11)
-    if (SPACE_ONLY_RE.test(r.text)) continue
+  // whitespace never sizes a line beside ink; a tab-only paragraph is content
+  // (a space-only one takes the mark rules)
+  const ink = inkRuns(para)
+  const sizing = ink.length
+    ? ink
+    : para.runs.filter((r) => r.kind === 'text' && !SPACE_ONLY_RE.test(r.text))
+  for (const r of sizing) {
     const sz = markSizeHalfPoints(r.attrs)
     if (sz != null) min = Math.min(min ?? Infinity, sz)
     else if (!r.bare) mixed = true
@@ -207,12 +230,40 @@ export function declaredCjkStrutClass(para: LayoutPara): string | undefined {
     (r) =>
       r.kind === 'text' && textHasCjk(r.text) && facesDiffer(r.attrs?.fontAscii, r.attrs?.font),
   )
-  return twoFaces ? 'doc-grid-strut' : undefined
+  if (twoFaces) return 'doc-grid-strut'
+  // a balanced space is an inline box of its own face, off-centre from any CJK
+  // face: the strut face has to lead it, so the paragraph takes the strut
+  const balanced = balancedSpaceWideningOn() && hasBalancedSpace(para)
+  return balanced && paraStrutEaFace(para) ? 'doc-grid-strut' : undefined
 }
 
-/** text runs that size a line (space-only runs never do, Word probe 2026-09-11) */
+/** true when inlineSegments wraps a space of the paragraph as .doc-balanced-space */
+function hasBalancedSpace(para: LayoutPara): boolean {
+  return para.runs.some(
+    (r, k) =>
+      r.text.includes(' ') &&
+      balancedSpaceOffsets(r.text, para.runs[k - 1]?.text, para.runs[k + 1]?.text).length > 0,
+  )
+}
+
+/** the East Asian face the CJK runs of a .doc-grid-strut paragraph declare (its strut
+ *  face): the first run pairing it with another ascii face, else the first declared one
+ *  (a declared-plus-inheriting paragraph has no pair) */
+export function paraStrutEaFace(para: LayoutPara): string | undefined {
+  let declared: string | undefined
+  for (const r of para.runs) {
+    if (r.kind !== 'text' || !textHasCjk(r.text)) continue
+    const ea = r.attrs?.font
+    if (!ea) continue
+    if (facesDiffer(r.attrs?.fontAscii, ea)) return ea
+    if (!declared && isEaLayoutFace(ea)) declared = ea
+  }
+  return declared
+}
+
+/** text runs that size a line (space / tab runs never do, Word probes 2026-09-11, 2026-11-08) */
 function inkRuns(para: LayoutPara): LayoutRun[] {
-  return para.runs.filter((r) => r.kind === 'text' && !SPACE_ONLY_RE.test(r.text))
+  return para.runs.filter((r) => r.kind === 'text' && !isWhitespaceRun(r.text))
 }
 
 /** true when every ink run paints one size (uniform or all inherited) */
@@ -293,14 +344,30 @@ export function paraCutAdjustedClass(para: LayoutPara): string | undefined {
  * Cambria-themed doc whose runs all say Calibri lays out at 1.22, not 1.17);
  * runs inheriting the body face keep the doc var via max().
  */
+const LATIN_SCRIPT_VAR = 'var(--doc-line-factor-latin,1.2)'
+const SCALED_LATIN_SCRIPT_VAR =
+  'var(--doc-line-factor-latin-scaled,var(--doc-line-factor-latin,1.2))'
+const runIsScaled = (r: LayoutRun) => {
+  const pct = r.attrs?.charScalePct
+  return typeof pct === 'number' && pct > 0 && pct !== 100
+}
+
 export function latinParaFactor(para: LayoutPara, scriptVar: string, latinInkOnly = false): string {
   let declaredMax = 0
   let undeclared = false
+  // every inked run carries w:w != 100: the inherited Times face lays out at its
+  // scaled box (scaledLatinLineFactor); a declared face is resolved per run
+  let allScaled = true
   for (const r of para.runs) {
-    if (r.kind !== 'text') continue
+    if (r.kind !== 'text' || isWhitespaceRun(r.text)) continue
     if (latinInkOnly && !textHasLatinInk(r.text)) continue
     // per-line mode lifts an ascii-only CJK face through its own stretches
     if (latinInkOnly && r.attrs && asciiOnlyCjkFace(r.attrs)) continue
+    const scaled = runIsScaled(r)
+    if (!scaled && /\S/.test(r.text)) allScaled = false
+    // fallback glyphs lift their own line (inline-segments symbolFallbacks); an
+    // emoji-only run's declared face draws nothing and lends no box
+    if (textInkIsEmoji(r.text)) continue
     // ascii/hAnsi slot only: Word lays Latin text with the (possibly inherited)
     // ascii face, so an eastAsia-only declaration (attrs.font) must not drag
     // its factor onto a Latin line (EA "Arial Unicode MS" = 1.74, sample 13)
@@ -310,14 +377,23 @@ export function latinParaFactor(para: LayoutPara, scriptVar: string, latinInkOnl
       r.attrs?.csFont,
       r.attrs?.cs,
     )) {
-      if (family) declaredMax = Math.max(declaredMax, lineHeightFactor(family))
+      if (family)
+        declaredMax = Math.max(
+          declaredMax,
+          scaled ? scaledLatinLineFactor(family) : lineHeightFactor(family),
+        )
       else undeclared = true
     }
   }
   // text without rFonts under an East Asian docDefaults language lays out in
   // the inherited eastAsia face (SimSun 1.3), empty paragraphs keep scriptVar
   const inherited = inheritedSlotFace()
-  const inheritedVar = inherited && undeclared ? String(lineHeightFactor(inherited)) : scriptVar
+  const inheritedVar =
+    inherited && undeclared
+      ? String(lineHeightFactor(inherited))
+      : undeclared && allScaled && scriptVar === LATIN_SCRIPT_VAR
+        ? SCALED_LATIN_SCRIPT_VAR
+        : scriptVar
   if (declaredMax <= 0) return inheritedVar
   return undeclared ? `max(${inheritedVar}, ${declaredMax})` : String(declaredMax)
 }
@@ -356,7 +432,7 @@ export function paraComplexScriptFamily(para: LayoutPara): string | null {
 export function paraRunFontFamily(para: LayoutPara): string | null {
   let first: string | null = null
   for (const r of para.runs) {
-    if (r.kind !== 'text') continue
+    if (r.kind !== 'text' || isWhitespaceRun(r.text)) continue
     const ea = r.attrs?.font ? String(r.attrs.font) : null
     const ascii = r.attrs?.fontAscii ? String(r.attrs.fontAscii) : null
     if (!ea && !ascii) return null
@@ -378,7 +454,7 @@ export function paraMixedDeclaredCjk(para: LayoutPara): boolean {
   let declaredCjk = false
   let inherited = false
   for (const r of para.runs) {
-    if (r.kind !== 'text') continue
+    if (r.kind !== 'text' || isWhitespaceRun(r.text)) continue
     const family = r.attrs?.font ?? r.attrs?.fontAscii
     if (!family) inherited = true
     else if (isEaLayoutFace(family)) declaredCjk = true
@@ -442,6 +518,8 @@ export function pictureMarkLineFactor(
 }
 
 export type RunFactorRange = { from: number; to: number; style: string }
+export type PerLineFactors = { strut: string; runs: RunFactorRange[]; face?: string }
+const INHERITED_LATIN_FACE = 'font-family:var(--doc-latin-chain,inherit)'
 
 /**
  * Word sizes every line by the faces actually on it (probe 2026-09-06: a
@@ -455,15 +533,17 @@ export type RunFactorRange = { from: number; to: number; style: string }
 export function perLineFactors(
   node: PmNode,
   para: LayoutPara = layoutParaOf(node),
-): { strut: string; runs: RunFactorRange[] } | null {
+): PerLineFactors | null {
   const text = node.textContent
-  if (node.attrs.lineRule === 'exact' || !textHasCjk(text) || !textHasLatinInk(text)) return null
-  const scriptVar = paraLineFactorCss(text)
+  if (node.attrs.lineRule === 'exact') return null
   const lh = cssLineHeight(
     (node.attrs.lineRule as 'auto' | 'atLeast' | 'exact' | null) ?? undefined,
     node.attrs.lineRawTwips != null ? Number(node.attrs.lineRawTwips) : undefined,
     node.attrs.lineSpacing ? Number(node.attrs.lineSpacing) : undefined,
   )
+  if (!textHasCjk(text)) return latinPerLineFactors(node, para, lh)
+  if (!textHasLatinInk(text)) return null
+  const scriptVar = paraLineFactorCss(text)
   const runs: RunFactorRange[] = []
   let offset = 0
   let cjkOnLatinFace = true
@@ -510,6 +590,128 @@ export function perLineFactors(
   return { strut: cjkOnLatinFace ? `min(${strut}, ${scriptVar})` : strut, runs }
 }
 
+/** line factor a shadowed run adds at its own size (line-metrics shadowLineGrowthPt) */
+function shadowFactorLift(run: LayoutRun): number {
+  const half = markSizeHalfPoints(run.attrs)
+  const shadow = run.attrs?.textShadow ? parseTextShadowAttr(String(run.attrs.textShadow)) : null
+  if (!shadow || !half) return 0
+  return Math.round((shadowLineGrowthPt(shadow, half / 2) / (half / 2)) * 1e4) / 1e4
+}
+
+type RunBox = {
+  face: string
+  ascii: string | null
+  own: string
+  half: number | null
+  plain: boolean
+}
+
+/** runs off the majority face take the box that unions with it to Word's line (cssMinorityRunBox) */
+function minorityRunBoxes(
+  node: PmNode,
+  runs: RunFactorRange[],
+  boxes: RunBox[],
+  face: string,
+): RunFactorRange[] {
+  const major = boxes.filter((b) => b.face === face)
+  const half = major[0]?.half
+  const family = major[0]?.ascii
+  const rule = (node.attrs.lineRule as 'auto' | 'atLeast' | 'exact' | null) ?? undefined
+  const raw = node.attrs.lineRawTwips != null ? Number(node.attrs.lineRawTwips) : undefined
+  const direct = rule != null || node.attrs.lineSpacing != null
+  const mult = cssAutoLineMult(
+    rule,
+    raw,
+    node.attrs.lineSpacing ? Number(node.attrs.lineSpacing) : undefined,
+  )
+  if (!half || !family || major.some((b) => b.half !== half || b.ascii !== family)) return runs
+  if ((direct && !mult) || inheritedSlotFace()) return runs
+  const ref = { family, chain: face, sizePt: half / 2 }
+  return runs.map((r, i) => {
+    const b = boxes[i]
+    if (b.face === face || !b.plain) return r
+    const run = b.ascii ? { family: b.ascii, chain: b.face } : null
+    const decls = cssMinorityRunBox(ref, run, b.own, mult ?? 'inherited')
+    if (!decls.length) return r
+    const style = direct
+      ? r.style.replace(/;line-height:[^;]*/, ';line-height:var(--doc-line-max,var(--doc-run-box))')
+      : r.style
+    return { ...r, style: `${style};${decls.join(';')}` }
+  })
+}
+
+/**
+ * Latin paragraph whose runs differ in line factor (a Times New Roman
+ * paragraph with one run left on the Calibri default): Word grows only the
+ * lines such a run lands on (corpus: 14.9pt lines, 15.4 under the stray run),
+ * so the strut takes the smallest factor and every run lays its own box.
+ * A shadowed run adds its growth to the lines it is on the same way.
+ */
+function latinPerLineFactors(
+  node: PmNode,
+  para: LayoutPara,
+  lh: string | null | undefined,
+): PerLineFactors | null {
+  if (textHasComplexScript(para.text)) return null
+  const scriptVar = paraLineFactorCss(para.text)
+  const runs: RunFactorRange[] = []
+  const factors = new Set<string>()
+  const inkByFace = new Map<string, number>()
+  let inked = 0
+  let offset = 0
+  let index = 0
+  const lifted: RunFactorRange[] = []
+  const boxes: RunBox[] = []
+  // symbol / emoji fallback glyphs lift their own lines (inline-segments): paragraph factor
+  if (fallbackGlyphRanges(para.text).length > 0) return null
+  node.forEach((child) => {
+    const run = child.isText ? para.runs[index] : undefined
+    index++
+    if (!child.isText) child.descendants(() => void index++)
+    if (run && child.text && !isWhitespaceRun(child.text)) {
+      inked++
+      const own = latinParaFactor({ ...para, text: child.text, runs: [run] }, scriptVar)
+      // the lift stays off the strut: the paragraph's glyph placement reads its factor
+      const lift = shadowFactorLift(run)
+      const factor = lift > 0 ? `calc(${own} + ${lift})` : own
+      factors.add(own)
+      const ascii = run.attrs?.fontAscii ? String(run.attrs.fontAscii) : null
+      const ea = run.attrs?.font ? String(run.attrs.font) : null
+      // an eastAsia-only run draws its Latin in the inherited face: it votes with the inheriting runs
+      const face = ascii ? cssRunFontFamily(ascii, ea) : ''
+      inkByFace.set(face, (inkByFace.get(face) ?? 0) + child.text.length)
+      const style =
+        `--doc-line-factor:${factor}${lh ? `;line-height:${lh}` : ''}` +
+        (ascii || ea ? '' : `;${INHERITED_LATIN_FACE}`)
+      runs.push({ from: offset, to: offset + child.nodeSize, style })
+      if (lift > 0) lifted.push(runs[runs.length - 1])
+      boxes.push({ face, ascii, own, half: markSizeHalfPoints(run.attrs), plain: lift === 0 })
+    }
+    offset += child.nodeSize
+  })
+  // text nested in inline nodes is out of reach of the ranges: keep the paragraph factor
+  if (inked !== inkRuns(para).length) return null
+  if (factors.size < 2) {
+    if (lifted.length === 0) return null
+    const plain = (r: RunFactorRange) => ({
+      ...r,
+      style: r.style.replace(`;${INHERITED_LATIN_FACE}`, ''),
+    })
+    return { strut: [...factors][0], runs: lifted.map(plain) }
+  }
+  const strut = `min(${[...factors].join(', ')})`
+  if (!inkByFace.has('')) return { strut, runs }
+  // the strut stands in the face most of the ink declares: left on the inherited
+  // face, its box sticks out of the declared runs' and lifts every line
+  const [face, ink] = [...inkByFace].reduce((a, b) => (b[0] && b[1] > a[1] ? b : a), ['', 0])
+  if (ink > (inkByFace.get('') ?? 0))
+    return { strut, runs: minorityRunBoxes(node, runs, boxes, face), face }
+  return {
+    strut,
+    runs: runs.map((r) => ({ ...r, style: r.style.replace(`;${INHERITED_LATIN_FACE}`, '') })),
+  }
+}
+
 /**
  * Paragraph FORMATTING attrs that survive the clipboard HTML round-trip
  * (renderHTML emits them as data-para JSON; parseHTML restores them), typed so
@@ -533,7 +735,12 @@ const CLIPBOARD_PARA_ATTR_TYPES: Record<string, 'string' | 'number' | 'boolean'>
   spaceAfter: 'number',
   spaceBeforeAuto: 'boolean',
   spaceAfterAuto: 'boolean',
+  styleSpaceBeforeAuto: 'boolean',
+  styleSpaceAfterAuto: 'boolean',
   contextualSpacing: 'boolean',
+  suppressAutoHyphens: 'boolean',
+  mirrorIndents: 'boolean',
+  adjustRightInd: 'boolean',
   keepNext: 'boolean',
   keepLines: 'boolean',
   widowControl: 'boolean',
@@ -549,11 +756,14 @@ const CLIPBOARD_PARA_ATTR_TYPES: Record<string, 'string' | 'number' | 'boolean'>
   shadingFill: 'string',
   shadingDisplay: 'string',
   shadingClear: 'boolean',
+  shadingPattern: 'string',
   borderReset: 'string',
   frameBox: 'string',
   emptyRunSize: 'number',
   emptyRunFont: 'string',
   markSize: 'number',
+  markColor: 'string',
+  markHighlight: 'string',
   borders: 'string',
   borderLines: 'string',
   borderPad: 'string',
@@ -623,6 +833,16 @@ function isPictureOnlyContent(node: {
   let ok = true
   node.descendants((child) => {
     if (child.type.name !== 'docInlineImage' || child.attrs.wrap || child.attrs.rule) ok = false
+    return false
+  })
+  return ok
+}
+
+function isRuleOnlyContent(node: { descendants?: PmNode['descendants'] }): boolean {
+  if (!node.descendants) return false
+  let ok = true
+  node.descendants((child) => {
+    if (child.type.name !== 'docInlineImage' || !child.attrs.rule) ok = false
     return false
   })
   return ok
@@ -759,10 +979,15 @@ export interface LayoutParaFormat {
   spaceBeforeAuto?: boolean | null
   spaceAfterAuto?: boolean | null
   contextualSpacing?: boolean | null
+  suppressAutoHyphens?: boolean | null
+  mirrorIndents?: boolean | null
+  adjustRightInd?: boolean | null
   emptyRunSize?: number | null
   emptyRunFont?: string | null
   /** in-flow pictures and nothing else */
   picOnly: boolean
+  /** VML horizontal rules and nothing else */
+  ruleOnly?: boolean
 }
 
 export interface LineBoxSpec {
@@ -823,7 +1048,7 @@ export function lineBoxSpec(
     if (textHasHangul(text) && fmt.wordWrap !== false) {
       styles.push('word-break:keep-all', 'overflow-wrap:anywhere')
     }
-    const box = textParaLineBox(para, { fontBox: true, leadGapZero: true, strut: !note })
+    const box = textParaLineBox(para, { strut: !note })
     const strut = strutHalfPoints(para)
     // strip paragraph: runs without their own w:sz inherit the paragraph /
     // table style's size (hf cells), which .doc-strut-mixed restores through
@@ -900,6 +1125,10 @@ export function lineBoxSpec(
   if (lhCap) styles.push(`--doc-lh-cap:${lhCap}`)
   // a direct atLeast must not cap its runs at an inherited style-level exact rule
   else if (lineRule === 'atLeast') styles.push('--doc-lh-cap:initial')
+  if (fmt.ruleOnly && lineRule === 'atLeast') {
+    classes.push('doc-p-rule-atleast')
+    styles.push(`--doc-rule-floor:${(lineRawTwips ?? 0) / 20}pt`)
+  }
   const leadTop = cssLeadTop(lineRule, lineRawTwips, lineSpacing)
   if (leadTop) styles.push(`--doc-lead-top:${leadTop}`)
   // grid-doc span snapping (doc-style-css): fixed-height lines opt out (atLeast
@@ -972,8 +1201,28 @@ export function lineBoxSpec(
   if (kind === 'body') {
     if (fmt.contextualSpacing === true) classes.push('ctx-sp')
     else if (fmt.contextualSpacing === false) classes.push('ctx-sp-off')
+    if (fmt.mirrorIndents === true) classes.push('doc-mirror-ind')
+    if (fmt.adjustRightInd != null)
+      classes.push(fmt.adjustRightInd ? 'doc-rind-on' : 'doc-rind-off')
   }
+  if (fmt.suppressAutoHyphens === true)
+    styles.push('hyphens:manual', '-webkit-hyphens:manual', '--doc-shy:none')
+  // the rule exists only in a document that hyphenates (doc-style-css)
+  else if (fmt.suppressAutoHyphens === false) classes.push('doc-hyphens-on')
   return { classes, styles }
+}
+
+const END_INDENT = 'margin-inline-end:'
+
+/**
+ * A body paragraph's right indent as written on the element. Below
+ * compatibilityMode 15 the character grid adds to it (--doc-rind,
+ * doc-style-css); a Word 2013 document keeps the plain length.
+ */
+export function endIndentDecl(length: string): string {
+  return openDocumentText().legacyLayout
+    ? `${END_INDENT}calc(${length} + var(--doc-rind, 0pt))`
+    : `${END_INDENT}${length}`
 }
 
 /** inline leaves of an engine paragraph: a run's text, then its picture (the
@@ -1011,6 +1260,7 @@ export function layoutParaOfRuns(
           sizeHalfPoints: run.sizeHalfPoints ?? null,
           eaSlotEmpty: run.eaSlotEmpty ?? null,
           rawRPr: run.rawRPr ?? null,
+          charScalePct: run.charScalePct ?? null,
         }),
         bare: false,
         bold: !!run.bold,
@@ -1066,6 +1316,7 @@ export function fromRuns(
       ? eff.spacing[k === 'spaceBefore' ? 'before' : 'after']
       : undefined
   const picOnly = !text && !!runs?.some((r) => r.image && !r.image.rule)
+  const ruleOnly = !text && !!runs?.length && runs.every((r) => r.image?.rule)
   return lineBoxSpec(
     layoutParaOfRuns(runs, text, fmt?.lineRule ?? null),
     {
@@ -1084,12 +1335,18 @@ export function fromRuns(
       indentFirstLineChars: fmt?.directCharIndents?.firstLine ?? null,
       spaceBefore: fmt?.spaceBefore ?? tableStyle('spaceBefore') ?? null,
       spaceAfter: fmt?.spaceAfter ?? tableStyle('spaceAfter') ?? null,
-      spaceBeforeAuto: fmt?.spaceBeforeAuto ?? false,
-      spaceAfterAuto: fmt?.spaceAfterAuto ?? false,
+      spaceBeforeAuto:
+        fmt?.spaceBeforeAuto ?? (fmt?.spaceBefore != null && !!fmt?.effective?.spacing.beforeAuto),
+      spaceAfterAuto:
+        fmt?.spaceAfterAuto ?? (fmt?.spaceAfter != null && !!fmt?.effective?.spacing.afterAuto),
       contextualSpacing: fmt?.contextualSpacing ?? null,
+      suppressAutoHyphens: fmt?.suppressAutoHyphens ?? null,
+      mirrorIndents: fmt?.mirrorIndents ?? null,
+      adjustRightInd: fmt?.adjustRightInd ?? null,
       emptyRunSize: fmt?.emptyRunSizeHalfPoints ?? null,
       emptyRunFont: fmt?.emptyRunFontFamily ?? null,
       picOnly,
+      ruleOnly,
     },
     { kind },
   )
@@ -1128,6 +1385,7 @@ export function hfRunFace(run: Run): {
   eastAsiaFont?: string
   bold?: boolean
   italic?: boolean
+  color?: string
 } {
   const eff = run.effective
   // a w:rtl run of only neutral characters (page number, dashes, spaces) is
@@ -1147,6 +1405,8 @@ export function hfRunFace(run: Run): {
   const eastAsiaFont = run.eastAsiaFont ?? (fromStyle('eastAsia') ? eff?.fonts.eastAsia : undefined)
   const bold = run.bold ?? (fromStyle('bold') ? eff?.bold : undefined)
   const italic = run.italic ?? (fromStyle('italic') ? eff?.italic : undefined)
+  const styled = eff?.source.color === 'paraStyle' || eff?.source.color === 'tableStyle'
+  const color = run.color ?? (styled && eff?.color !== 'auto' ? eff?.color : undefined)
   return {
     ...(sizeHalfPoints ? { sizeHalfPoints } : {}),
     ...(fontAscii ? { fontAscii } : {}),
@@ -1154,6 +1414,7 @@ export function hfRunFace(run: Run): {
     ...(eastAsiaFont ? { eastAsiaFont } : {}),
     ...(bold !== undefined ? { bold } : {}),
     ...(italic !== undefined ? { italic } : {}),
+    ...(color ? { color } : {}),
   }
 }
 
@@ -1302,19 +1563,27 @@ export function fromPmNode(
       indentFirstLineChars: numOrNull(node.attrs.indentFirstLineChars),
       spaceBefore: numOrNull(node.attrs.spaceBefore ?? tbl?.spaceBefore),
       spaceAfter: numOrNull(node.attrs.spaceAfter ?? tbl?.spaceAfter),
-      spaceBeforeAuto: !!node.attrs.spaceBeforeAuto,
-      spaceAfterAuto: !!node.attrs.spaceAfterAuto,
+      spaceBeforeAuto: !!(node.attrs.spaceBeforeAuto ?? node.attrs.styleSpaceBeforeAuto),
+      spaceAfterAuto: !!(node.attrs.spaceAfterAuto ?? node.attrs.styleSpaceAfterAuto),
       contextualSpacing: node.attrs.contextualSpacing as boolean | null,
+      suppressAutoHyphens: node.attrs.suppressAutoHyphens as boolean | null,
+      mirrorIndents: node.attrs.mirrorIndents as boolean | null,
+      adjustRightInd: node.attrs.adjustRightInd as boolean | null,
       emptyRunSize: numOrNull(node.attrs.emptyRunSize),
       emptyRunFont: node.attrs.emptyRunFont ? String(node.attrs.emptyRunFont) : null,
       picOnly,
+      ruleOnly: !node.textContent && (node.childCount ?? 0) > 0 && isRuleOnlyContent(node),
     },
     { kind: 'body', includeIndent, listGeometry, anchorHost },
   )
   classes.push(...box.classes)
   const styles = box.styles
   if (classes.length > 0) attrs['class'] = classes.join(' ')
-  const shdBg = node.attrs.shadingDisplay ?? node.attrs.shadingFill
+  const hatch = paraHatchCss(node.attrs.shadingPattern)
+  const shdBg = hatch
+    ? node.attrs.shadingFill
+    : (node.attrs.shadingDisplay ?? node.attrs.shadingFill)
+  if (hatch) styles.push(`background-image:${hatch}`, dkBackgroundImage(hatch))
   // authored colors stay the declaration; the --dk-* twins feed the dark page (dark-page.ts)
   if (shdBg)
     styles.push(
@@ -1325,7 +1594,8 @@ export function fromPmNode(
     )
   else if (node.attrs.shadingClear)
     styles.push('background-color:transparent', '--pbdr-fill:transparent')
-  const ink = fillInk(shdBg ? String(shdBg) : null)
+  const inkFill = node.attrs.shadingDisplay ?? shdBg
+  const ink = fillInk(inkFill ? String(inkFill) : null)
   if (ink) attrs['data-ink'] = ink
   const borderPad = parseJsonAttr<Partial<Record<'t' | 'b' | 'l' | 'r', number>>>(
     node.attrs.borderPad,
@@ -1343,9 +1613,7 @@ export function fromPmNode(
   if (node.attrs.borders || borderPad) {
     const borders = String(node.attrs.borders ?? '')
     const borderLines = paraBorderLinesWithPad(
-      parseJsonAttr<Partial<Record<'t' | 'b' | 'l' | 'r', { color?: string; szPt?: number }>>>(
-        node.attrs.borderLines,
-      ),
+      parseJsonAttr<ParaBorderSideLines>(node.attrs.borderLines),
       borderPad,
     )
     for (const side of ['top', 'bottom', 'left', 'right'] as const) {
@@ -1361,6 +1629,21 @@ export function fromPmNode(
       delete padding.paddingRight
     }
     styles.push(...paraBorderPaddingDecls(padding), ...paraBorderShadowDecls(borderLines))
+    const outset = paraBorderOutset(borders, borderLines)
+    if (outset)
+      styles.push(
+        ...paraBorderOutsetDecls(styles, outset, {
+          rtl: styles.includes('direction:rtl'),
+          list: listGeometry,
+          anchorHost,
+        }),
+      )
+  }
+  // last, so a border standing out from the indent has already moved it
+  for (let i = styles.length - 1; i >= 0; i--) {
+    if (!styles[i].startsWith(END_INDENT)) continue
+    styles[i] = endIndentDecl(styles[i].slice(END_INDENT.length))
+    break
   }
   // a positioned frame (below) models the same w:framePr; frameBox only covers frames without a width
   if (node.attrs.frameBox && !node.attrs.frame)
@@ -1395,6 +1678,11 @@ export function fromPmNode(
     attrs['data-ppr-change'] = 'true'
   }
   return { classes, styles, attrs }
+}
+
+function paraHatchCss(raw: unknown): string | null {
+  const pattern = parseJsonAttr<{ val?: string; color?: string }>(raw)
+  return typeof pattern?.val === 'string' ? shadingHatchCss(pattern.val, pattern.color) : null
 }
 
 function parseJsonAttr<T>(raw: unknown): T | undefined {

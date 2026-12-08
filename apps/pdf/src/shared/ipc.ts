@@ -7,11 +7,16 @@ import type {
   PrinterInfo,
 } from '@selfoffice/electron-utils/print-job'
 import type { PrinterOption } from '@selfoffice/electron-utils/printer-options'
+import type { PrintLayout } from './print-layout'
 export type { PrintDuplex, PrintJobOptions, PrinterInfo }
 export type { PrinterOption }
+export type { PaperSize } from '@selfoffice/electron-utils/paper-sizes'
+import type { PaperSize } from '@selfoffice/electron-utils/paper-sizes'
 
 /** largest slice readFileChunk hands over IPC; the renderer loops over them */
 export const PDF_READ_CHUNK_BYTES = 8 * 1024 * 1024
+
+export type PdfDefaultZoom = 'width' | 'page' | 'last'
 
 export const PDF_CHANNELS = {
   consumePending: 'pdf:consume-pending',
@@ -26,6 +31,7 @@ export const PDF_CHANNELS = {
   isUntitled: 'pdf:is-untitled',
   validateTextEdits: 'pdf:validate-text-edits',
   listEditFonts: 'pdf:list-edit-fonts',
+  listFontFamilies: 'pdf:list-font-families',
   canDrawText: 'pdf:can-draw-text',
   listPageImages: 'pdf:list-page-images',
   listStaticFormFills: 'pdf:list-static-form-fills',
@@ -45,6 +51,7 @@ export const PDF_CHANNELS = {
   setPageSize: 'pdf:set-page-size',
   splitPages: 'pdf:split-pages',
   cropPages: 'pdf:crop-pages',
+  restoreFile: 'pdf:restore-file',
   exportImages: 'pdf:export-images',
   convertOffice: 'pdf:convert-office',
   createDocument: 'pdf:create-document',
@@ -59,6 +66,7 @@ export const PDF_CHANNELS = {
   addSignature: 'pdf:add-signature',
   removeSignature: 'pdf:remove-signature',
   getUsername: 'pdf:get-username',
+  getDefaultZoom: 'pdf:get-default-zoom',
   dirtyChanged: 'pdf:dirty-changed',
   closeSaveRequest: 'pdf:close-save-request',
   closeSaveResult: 'pdf:close-save-result',
@@ -68,6 +76,11 @@ export const PDF_CHANNELS = {
   printRequest: 'pdf:print-request',
   print: 'pdf:print',
   printFile: 'pdf:print-file',
+  printImposed: 'pdf:print-imposed',
+  imposePrint: 'pdf:impose-print',
+  saveImposedPdf: 'pdf:save-imposed-pdf',
+  paperSizes: 'pdf:paper-sizes',
+  printerDuplex: 'pdf:printer-duplex',
   printerOptions: 'pdf:printer-options',
   printers: 'pdf:printers',
   fileRenamed: 'pdf:file-renamed',
@@ -277,12 +290,14 @@ export interface MarkupInput {
 
 /** Delete an annotation already saved in the file. Object number is only a lookup
     hint; subtype + rect guard against (and recover from) object renumbering by a rewrite.
-    'note' targets Text (comment) annotations, 'polygon' Polygon shape annotations. */
+    'note' targets Text (comment) annotations, the rest the drawn shape annotations. */
 export interface AnnotDeleteInput {
   pageIndex: number
   /** PDF object number (pdf.js annotation id "123R" → 123) */
   objNum: number
-  subtype: MarkupType | 'note' | 'polygon'
+  subtype: MarkupType | 'note' | 'ink' | 'square' | 'circle' | 'line' | 'polygon' | 'caret'
+  /** Text-markup geometry when rect reflects a synthesized viewer appearance. */
+  quadPoints?: number[]
   /** Annotation /Rect in PDF user space, for fallback matching */
   rect: [number, number, number, number]
   /** /Contents to match. Required identity for notes: every comment of a thread shares
@@ -290,20 +305,26 @@ export interface AnnotDeleteInput {
   contents?: string
 }
 
-/** Reply target: a note (Text) annotation saved in the file. The object number is only a
+/** Reply target: a Text or supported text-markup comment saved in the file. The object number is only a
     lookup hint — pdfium stages that run before pdf-lib may renumber objects — so the
     parent is confirmed by rect + contents at write time. */
 export interface NoteReplyTarget {
+  /** Absent for legacy Text comments. */
+  subtype?: MarkupType | 'note'
+  quadPoints?: number[]
   objNum: number
   rect: [number, number, number, number]
   contents: string
 }
 
-/** Rewrite the /Contents of a note (Text) annotation saved in the file, in place —
+/** Rewrite the /Contents of a Text or supported text-markup comment saved in the file, in place —
     the object keeps its number so saved replies' /IRT chains stay intact (unlike
     delete + re-add). Identity matches like NoteReplyTarget: rect + current contents,
     with the object number as a tie-break hint. */
 export interface NoteEditInput {
+  /** Absent for legacy Text comments. */
+  subtype?: MarkupType | 'note'
+  quadPoints?: number[]
   pageIndex: number
   objNum: number
   rect: [number, number, number, number]
@@ -434,6 +455,11 @@ export interface TextEditInput {
   oldText: string
   /** Replacement; '\n' splits it into stacked lines (one text object per line) */
   newText: string
+  /** Rebuild the replaced run as visible text (the OCR bake layer's objects are
+      render mode 3 with a white fill, so an edit that keeps them can never be
+      seen). Forces the full-redraw path and defaults the fill to black when the
+      caller sends no color; absent = keep the run's own visibility. */
+  reveal?: boolean
   /** Original run's font size in PDF pt (fallback sizing for the rebuilt object) */
   fontSize: number
   /** User-chosen size in PDF pt; absent = keep the original run's size */
@@ -460,7 +486,8 @@ export interface TextEditInput {
     bold?: boolean
     italic?: boolean
   }[]
-  /** User-chosen rebuild font (EDIT_FONTS id); absent = keep the original font (embedded
+  /** User-chosen rebuild font (EDIT_FONTS id, or an installed family as systemFontId
+      gives it); absent = keep the original font (embedded
       subset when it covers the replacement, else the same-named installed font, else
       fallback). An explicit id is honored only when the face's cmap covers the whole
       replacement (else fallback) */
@@ -536,6 +563,10 @@ export interface TextEditValidation {
   /** Base fill color of the matched run (its first object in reading order), for
       display while editing — a uniformly colored run has no colorRuns to seed from */
   baseColor?: [number, number, number]
+  /** The matched run draws nothing (render mode 3): the OCR bake layer's
+      invisible form. The reveal toggle follows the data, so a scan that was
+      recognized, saved and reopened still offers it. */
+  invisible?: boolean
 }
 
 /** Curated fonts selectable for rebuilt text runs. Single-face .ttf on every platform we
@@ -545,6 +576,16 @@ export interface TextEditValidation {
     own face is a same-color fill+stroke (advances unchanged, layout survives); only an
     explicit edit font loads a real bold face. Shared by the engine and the preview. */
 export const SYNTHETIC_BOLD_STROKE_EM = 0.035
+
+/** Font id of an installed family ('sys:Inter'): the edit draws it through the
+    system font index, at the weight and slant the bold/italic toggles ask for */
+const SYSTEM_FONT_PREFIX = 'sys:'
+export const systemFontId = (family: string): string => `${SYSTEM_FONT_PREFIX}${family}`
+/** The family a system font id names; null for an EDIT_FONTS id */
+export const systemFontFamily = (id: string): string | null =>
+  id.startsWith(SYSTEM_FONT_PREFIX) && id.length > SYSTEM_FONT_PREFIX.length
+    ? id.slice(SYSTEM_FONT_PREFIX.length)
+    : null
 
 export const EDIT_FONTS = [
   { id: 'arial', label: 'Arial', css: "Arial, 'Helvetica Neue', sans-serif" },
@@ -624,6 +665,9 @@ export interface StaticFormFillRecord {
 }
 
 /** A pending area selected for permanent native PDF redaction. PDF user space, y up. */
+/** Max redaction rects per request: prevents 100k-rect DoS on native redact. */
+export const MAX_REDACTION_REGIONS = 500
+
 export interface RedactionInput {
   pageIndex: number
   rect: [number, number, number, number]
@@ -922,6 +966,14 @@ export type MergePdfResult =
   | { ok: true; canceled: true }
   | { ok: false; error: string }
 
+/** A print-dialog page layout (Page Sizing & Handling) applied to the
+ *  flushed file: `pages` are 1-based file pages, undefined = the whole document */
+export interface ImposePrintRequest {
+  path: string
+  pages?: number[]
+  layout: PrintLayout
+}
+
 /** N-up imposition (WPS "merge pages"): every perSheet pages onto one sheet, saved as a new file */
 export interface MergePagesRequest {
   path: string
@@ -948,6 +1000,14 @@ export type ReplacePagesResult =
   | { ok: true; removed: number; inserted: number }
   | { ok: true; canceled: true }
   | { ok: false; error: string }
+
+/** The file put back as it was around a change written in place (Undo and Redo of that change) */
+export interface RestoreFileRequest {
+  path: string
+  bytes: ArrayBuffer
+}
+
+export type RestoreFileResult = { ok: true } | { ok: false; error: string }
 
 /** Resize all pages to a target paper size (points), content scaled to fit; written back in place */
 export interface SetPageSizeRequest {
@@ -1125,6 +1185,8 @@ export interface PdfApi {
   validateTextEdits(request: ValidateTextEditsRequest): Promise<TextEditValidation[]>
   /** EDIT_FONTS ids whose font file exists on this machine */
   listEditFonts(): Promise<string[]>
+  /** Every installed font family, for the text-edit font menu */
+  listFontFamilies(): Promise<string[]>
   /** Whether any embeddable font on this machine can draw `text` (insert-time gate:
       the preview renders with browser fallback, which proves nothing about save) */
   canDrawText(text: string, font?: string, bold?: boolean, italic?: boolean): Promise<boolean>
@@ -1157,6 +1219,7 @@ export interface PdfApi {
   setPageSize(request: SetPageSizeRequest): Promise<SetPageSizeResult>
   splitPages(request: SplitPagesRequest): Promise<SplitPagesResult>
   cropPages(request: CropPagesRequest): Promise<CropPagesResult>
+  restoreFile(request: RestoreFileRequest): Promise<RestoreFileResult>
   exportImages(request: ExportImagesRequest): Promise<ExportImagesResult>
   /** Convert the current PDF to Word / Excel / PowerPoint via the shell's local conversion flows */
   convertOffice(format: PdfConvertFormat): Promise<void>
@@ -1196,6 +1259,8 @@ export interface PdfApi {
   /** Settings → General user name (the OS account name when unset), used as the default author of new note comments */
   getUsername(): Promise<string>
   onUsernameChanged(handler: (name: string) => void): () => void
+  /** Settings → General default zoom, applied to files without a remembered reading position */
+  getDefaultZoom(): Promise<PdfDefaultZoom>
   /** Mirror unsaved-changes state to the main process; drives the save prompt before closing a tab/window */
   setDirty(dirty: boolean): void
   /** Main process asks for a save (close prompt, menu Save, export flows) and waits for sendCloseSaveResult.
@@ -1219,6 +1284,24 @@ export interface PdfApi {
   printFile(
     job: PrintJobOptions & { path: string; pages?: number[] },
   ): Promise<{ ok: boolean; error?: string }>
+  /** macOS CUPS route for a page layout: main lays the sheets out (vector) and
+   *  spools them through lp */
+  printImposed(job: PrintJobOptions & ImposePrintRequest): Promise<{ ok: boolean; error?: string }>
+  /** The laid-out sheets as a PDF the view may read (a per-view temp file), for the
+   *  raster print route */
+  imposePrint(
+    request: ImposePrintRequest,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }>
+  /** The laid-out sheets saved as a new PDF in the default save folder, then opened */
+  saveImposedPdf(
+    request: ImposePrintRequest & { suggestedName: string },
+  ): Promise<{ ok: true; savedPath: string } | { ok: false; error: string }>
+  /** the papers a queue offers and its default paper, for Page Setup ('' = the system's
+   *  default printer, '*' = any printer: the standard papers) */
+  paperSizes(queue: string): Promise<{ sizes: PaperSize[]; defaultName?: string }>
+  /** whether a queue prints two-sided by itself ('' = the system's default printer);
+   *  null where it cannot be told (other platforms, no driver data) */
+  printerDuplex(queue: string): Promise<boolean | null>
   /** installed printers for the in-app print dialog */
   listPrinters(): Promise<PrinterInfo[]>
   /** the driver option groups a queue advertises (quality, color, media type),

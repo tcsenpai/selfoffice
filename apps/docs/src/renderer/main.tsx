@@ -1,6 +1,8 @@
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@selfoffice/i18n'
 import { App } from './App'
+import { installKeyLayer } from './key-layer'
 import { setAuthorName } from './author-name'
 import { LocaleProvider, setModuleLang } from './i18n/locale'
 import type { DocTheme, UiTheme } from '../shared/ipc'
@@ -20,9 +22,11 @@ import '@selfoffice/ui/image-viewer.css'
 import './styles.css'
 import './fonts/fonts.css'
 import { applyAiPanelPrefs, installScreenTips } from '@selfoffice/ui'
+import { connectAppWideMeasurementUnit } from './units'
 import { setAltChunkHtmlConverter } from '@selfoffice/docx-engine'
 
 installScreenTips()
+installKeyLayer()
 if (window.desktop?.convertAltChunkHtml) {
   setAltChunkHtmlConverter((html) => window.desktop.convertAltChunkHtml(html))
 }
@@ -60,6 +64,19 @@ async function bootstrap(): Promise<void> {
   applyDocumentTheme(docTheme ?? 'follow')
   window.desktop?.onThemeChanged(applyTheme)
   window.desktop?.onDocumentThemeChanged?.(applyDocumentTheme)
+  // the app-wide unit (Settings ▸ General); before it answers, the locale default
+  const desktop = window.desktop
+  if (
+    desktop?.getMeasurementUnit &&
+    desktop.setMeasurementUnit &&
+    desktop.onMeasurementUnitChanged
+  ) {
+    connectAppWideMeasurementUnit({
+      get: () => desktop.getMeasurementUnit!(),
+      set: (unit) => desktop.setMeasurementUnit!(unit),
+      onChanged: (handler) => desktop.onMeasurementUnitChanged!(handler),
+    })
+  }
   await window.desktop
     ?.getAiPanelPrefs?.()
     .then(applyAiPanelPrefs)
@@ -70,10 +87,13 @@ async function bootstrap(): Promise<void> {
     .then(setAuthorName)
     .catch(() => {})
   window.desktop?.onAuthorNameChanged?.(setAuthorName)
-  createRoot(document.getElementById('root')!).render(
-    <LocaleProvider initial={lang}>
-      <App />
-    </LocaleProvider>,
+  const root = createRoot(document.getElementById('root')!)
+  flushSync(() =>
+    root.render(
+      <LocaleProvider initial={lang}>
+        <App />
+      </LocaleProvider>,
+    ),
   )
 }
 

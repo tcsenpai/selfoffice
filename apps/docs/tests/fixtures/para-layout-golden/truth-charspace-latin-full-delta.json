@@ -1,7 +1,7 @@
 {
   "source": "packages/docx-engine/tests/fixtures/truths/charspace-latin-full-delta/probe.docx",
   "paragraphs": 4,
-  "hashes": ["0e4753e4f608f092", "d69c8060161efb96", "7b468f8f19216799", "eba7073a996966f3"],
+  "hashes": ["466b14979a6e70b0", "a1a0f54409790495", "02d1d455c89c8274", "ddb59d866d988c77"],
   "cellParagraphs": 0,
   "cellHashes": [],
   "boxParagraphs": 0,

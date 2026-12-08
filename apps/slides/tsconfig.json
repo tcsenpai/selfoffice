@@ -11,9 +11,13 @@
       "@selfoffice/pptx-engine/table-grid": ["../../packages/pptx-engine/src/table-grid.ts"],
       "@selfoffice/pptx-engine/identity": ["../../packages/pptx-engine/src/identity.ts"],
       "@selfoffice/pptx-engine/named-action": ["../../packages/pptx-engine/src/named-action.ts"],
+      "@selfoffice/pptx-engine/transition-kinds": [
+        "../../packages/pptx-engine/src/transition-kinds.ts"
+      ],
       "@selfoffice/pptx-engine/background-promote": [
         "../../packages/pptx-engine/src/background-promote.ts"
       ],
+      "@selfoffice/pptx-engine/chart-subkind": ["../../packages/pptx-engine/src/chart-subkind.ts"],
       "@selfoffice/pptx-ops": ["../../packages/pptx-ops/src/index.ts"],
       "@selfoffice/pptx-ops/op-docs": ["../../packages/pptx-ops/src/op-docs.ts"],
       "@selfoffice/pptx-ops/font-size": ["../../packages/pptx-ops/src/font-size.ts"],
@@ -22,6 +26,14 @@
       "@selfoffice/pipelines/slides/layout-audit": [
         "../../packages/pipelines/src/slides/layout-audit.ts"
       ],
+      "@selfoffice/pipelines/slides/design-parts": [
+        "../../packages/pipelines/src/slides/design-parts.ts"
+      ],
+      "@selfoffice/pipelines/slides/prompts": ["../../packages/pipelines/src/slides/prompts.ts"],
+      "@selfoffice/pipelines/slides/deck-style": [
+        "../../packages/pipelines/src/slides/deck-style.ts"
+      ],
+      "@selfoffice/pipelines/slides/outline": ["../../packages/pipelines/src/slides/outline.ts"],
       "@selfoffice/docx-engine/metafile": ["../../packages/docx-engine/src/metafile.ts"],
       "@selfoffice/docx-engine/math": ["../../packages/docx-engine/src/math.ts"],
       "@selfoffice/electron-utils": ["../../packages/electron-utils/src/index.ts"]

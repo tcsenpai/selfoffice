@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   prefetchFaces,
   resolveDeclaredFace,
+  setFontMetricsPlatform,
   setFontMetricsProvider,
   setResolverFontTable,
 } from '../src/renderer/font-resolve'
@@ -12,14 +13,17 @@ import {
   lineHeightFactor,
   setDocFontTable,
   tableLineHeightFactor,
-} from '../src/renderer/line-metrics'
+} from '../src/renderer/text-layout/font-rules'
 
 beforeEach(() => {
   setDocFontTable(null)
   globalThis.__fontResolveDiff = []
 })
 
-afterEach(() => setFontMetricsProvider(undefined))
+afterEach(() => {
+  setFontMetricsProvider(undefined)
+  setFontMetricsPlatform(undefined)
+})
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
@@ -51,17 +55,17 @@ describe('Latin cutover', () => {
 
   it('lays out a face Word ships that the table never probed for real', () => {
     setDocFontTable([{ name: 'Mangal', panose: '00000400000000000000' }])
-    expect(tableLineHeightFactor('Mangal')).toBe(1.22)
+    expect(tableLineHeightFactor('Mangal')).toBe(1.2207)
     expect(lineHeightFactor('Mangal')).toBe(1.6797)
     expect(lineHeightFactor('Garamond')).toBe(1.125)
   })
 
-  it('keeps a probed table value the resolver disagrees with and records the diff', () => {
-    expect(lineHeightFactor('Georgia')).toBe(1.1375)
+  it('keeps a pinned table value the resolver disagrees with and records the diff', () => {
+    // probe 2026-11-09: Georgia follows the resolver, Helvetica stays pinned at 1.2 (macOS hhea 1.0)
+    expect(lineHeightFactor('Georgia')).toBe(1.1362)
     expect(lineHeightFactor('Helvetica')).toBe(1.2)
     expect(globalThis.__fontResolveDiff).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: 'Georgia', legacy: 1.1375, resolver: 1.1362 }),
         expect.objectContaining({ name: 'Helvetica', legacy: 1.2, resolver: 1 }),
       ]),
     )
@@ -72,7 +76,7 @@ describe('Latin cutover', () => {
     expect(lineHeightFactor('SimSun')).toBe(1.3)
     expect(lineHeightFactor('Arial Unicode MS')).toBe(1.7417)
     setDocFontTable([{ name: 'Mont', panose: '00000700' }])
-    expect(lineHeightFactor('Mont')).toBe(1.22)
+    expect(lineHeightFactor('Mont')).toBe(1.2207)
     expect(resolveDeclaredFace('Mont')?.substituted).toBe(true)
   })
 
@@ -107,10 +111,14 @@ describe('installed index failures', () => {
     setFontMetricsProvider(ipc)
     expect(lineHeightFactor('Helvetica Neue')).toBe(1.193) // snapshot stands in while in flight
     await flush()
-    const legacy = tableLineHeightFactor('Helvetica Neue')
-    expect(legacy).not.toBe(1.193)
-    for (let i = 0; i < 3; i++) expect(lineHeightFactor('Helvetica Neue')).toBe(legacy)
-    expect(resolveDeclaredFace('Helvetica Neue')?.substituted).toBe(true)
+    // once the index says "not installed" the name is missing: Word's Helvetica* -> Arial
+    // prefix row (probe 2026-11-08) answers, not the snapshot and not the Calibri table
+    expect(tableLineHeightFactor('Helvetica Neue')).not.toBe(1.193)
+    for (let i = 0; i < 3; i++) expect(lineHeightFactor('Helvetica Neue')).toBe(1.1499)
+    expect(resolveDeclaredFace('Helvetica Neue')).toMatchObject({
+      family: 'Arial',
+      substituted: true,
+    })
     await prefetchFaces(['Helvetica Neue'])
     expect(ipc.mock.calls.filter(([f]) => f === 'helvetica neue')).toHaveLength(1)
   })
@@ -151,5 +159,77 @@ describe('installed Noto Han regional face', () => {
     expect(lineHeightFactor('Noto Sans JP')).toBe(1.8824)
     expect(cjkDeclaredLineFactor('Noto Sans JP')).toBe(1.8824)
     expect(cjkDeclaredLineFactor('Noto Sans SC')).toBe(1.3)
+  })
+})
+
+describe('installed Latin OS/2 win metrics', () => {
+  // Book Antiqua Regular (BKANT.TTF): hhea 1891/-578/0 (1.2056), win 1967/578 (1.2427)
+  const bookAntiqua = {
+    unitsPerEm: 2048,
+    hheaAscender: 1891,
+    hheaDescender: -578,
+    hheaLineGap: 0,
+    typoAscender: 1621,
+    typoDescender: -570,
+    typoLineGap: 0,
+    winAscent: 1967,
+    winDescent: 578,
+    useTypoMetrics: false,
+    xAvgCharWidth: 912,
+    codePageRange1: 0x0000001f,
+  }
+
+  it('uses OS/2 win metrics on Windows when USE_TYPO_METRICS is off and win exceeds hhea', async () => {
+    setFontMetricsPlatform('Win32')
+    setFontMetricsProvider((f) => Promise.resolve(f === 'book antiqua' ? bookAntiqua : null))
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2427)
+  })
+
+  it('keeps hhea metrics on non-Windows platforms and uses win metrics on Windows', async () => {
+    setFontMetricsProvider((f) => Promise.resolve(f === 'book antiqua' ? bookAntiqua : null))
+
+    setFontMetricsPlatform('MacIntel')
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+
+    setFontMetricsPlatform('Linux x86_64')
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+
+    setFontMetricsPlatform('Win32')
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2427)
+  })
+
+  it('keeps hhea metrics on Windows when USE_TYPO_METRICS is set', async () => {
+    setFontMetricsPlatform('Win32')
+    setFontMetricsProvider((f) =>
+      Promise.resolve(f === 'book antiqua' ? { ...bookAntiqua, useTypoMetrics: true } : null),
+    )
+    await prefetchFaces(['Book Antiqua'])
+    expect(lineHeightFactor('Book Antiqua')).toBe(1.2056)
+  })
+
+  it('keeps hhea metrics on Windows when hhea already equals or exceeds win', async () => {
+    setFontMetricsPlatform('Win32')
+    // Times New Roman: hhea (1825 + 443 + 87) / 2048 = 1.1499 > win (1825 + 443) / 2048 = 1.1074
+    const tnr = {
+      unitsPerEm: 2048,
+      hheaAscender: 1825,
+      hheaDescender: -443,
+      hheaLineGap: 87,
+      typoAscender: 1491,
+      typoDescender: -431,
+      typoLineGap: 307,
+      winAscent: 1825,
+      winDescent: 443,
+      useTypoMetrics: false,
+      xAvgCharWidth: 821,
+      codePageRange1: 0x0000001f,
+    }
+    setFontMetricsProvider((f) => Promise.resolve(f === 'times new roman' ? tnr : null))
+    await prefetchFaces(['Times New Roman'])
+    expect(lineHeightFactor('Times New Roman')).toBe(1.1499)
   })
 })

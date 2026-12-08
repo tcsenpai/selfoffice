@@ -10,7 +10,7 @@ import JSZip from 'jszip'
 import { z } from 'zod'
 
 import { decryptOoxml, encryptOoxml, isEncryptedOoxml } from '@selfoffice/electron-utils'
-import { blankXlsxBuffer } from '@selfoffice/xlsx-gateway/gateway/csv-import'
+import { blankXlsxBuffer } from '@selfoffice/xlsx-gateway/gateway/csv-import-xlsx'
 import { saveWorkbookViaSidecar } from '@selfoffice/xlsx-gateway/gateway/xlsx-package-io'
 import { XlsxSidecarClient } from '../src/main/xlsx-sidecar-client'
 import { workbookRangeResultSchema } from '../src/shared/desktop-api'
@@ -536,6 +536,7 @@ describe('XLSX Rust sidecar', () => {
           showRowStripes: true,
           showColumnStripes: false,
           filterActive: true,
+          filterColumns: [{ colId: 0, values: ['x'] }],
           name: 'Table1',
           columns: ['Item', 'B', 'C', 'D'],
           styleName: 'TableStyleMedium2',

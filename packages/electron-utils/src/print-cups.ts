@@ -8,6 +8,7 @@
 /// given the direct print.
 
 import { spawn } from 'node:child_process'
+import { decodeChunks } from './console-output'
 import { isValidOptionName, isValidOptionValue } from './printer-options'
 
 export interface CupsPrintJob {
@@ -19,6 +20,10 @@ export interface CupsPrintJob {
   /** driver options the dialog picked from the queue's advertised groups
    * (quality, color, media type) — passed through as `-o name=value` */
   driverOptions?: readonly { readonly name: string; readonly value: string }[]
+  /** false = print in grayscale (IPP print-color-mode) */
+  color?: boolean
+  /** paper keyword from Page Setup */
+  media?: string
 }
 
 const SIDES: Record<NonNullable<CupsPrintJob['duplexMode']>, string> = {
@@ -35,6 +40,9 @@ export function lpArgumentsFor(job: CupsPrintJob): string[] {
   if (job.copies !== undefined) args.push('-n', String(job.copies))
   if (job.collate !== undefined) args.push('-o', job.collate ? 'Collate=True' : 'Collate=False')
   if (job.duplexMode !== undefined) args.push('-o', `sides=${SIDES[job.duplexMode]}`)
+  if (job.color === false) args.push('-o', 'print-color-mode=monochrome')
+  if (job.media !== undefined && isValidOptionValue(job.media))
+    args.push('-o', `media=${job.media}`)
   for (const option of job.driverOptions ?? []) {
     // charset re-checked here: these strings become spawn arguments
     if (isValidOptionName(option.name) && isValidOptionValue(option.value))
@@ -89,8 +97,8 @@ export async function printPdfViaCups(
     const child = spawnFn('/usr/bin/lp', lpArgumentsFor(job), {
       stdio: ['pipe', 'pipe', 'pipe'],
     })
-    let stderr = ''
-    let stdout = ''
+    const outChunks: Array<Buffer | string> = []
+    const errChunks: Array<Buffer | string> = []
     let settled = false
     const settle = (result: { ok: boolean; error?: string }) => {
       if (!settled) {
@@ -100,17 +108,20 @@ export async function printPdfViaCups(
     }
     child.on('error', (err) => settle({ ok: false, error: err.message }))
     child.stdout.on('data', (chunk) => {
-      stdout += chunk
+      outChunks.push(chunk)
     })
     child.stderr.on('data', (chunk) => {
-      stderr += chunk
+      errChunks.push(chunk)
     })
     child.on('close', (code) => {
       if (code === 0) settle({ ok: true })
       else
         settle({
           ok: false,
-          error: stderr.trim() || stdout.trim() || `lp exited with code ${code}`,
+          error:
+            decodeChunks(errChunks).trim() ||
+            decodeChunks(outChunks).trim() ||
+            `lp exited with code ${code}`,
         })
     })
     // lp exits early on a bad queue and closes stdin: an EPIPE here must not
@@ -164,8 +175,8 @@ export async function printFileViaCups(
   const args = [...lpArgumentsFor(job), ...(range ? ['-P', range] : []), '--', path]
   return new Promise((resolve) => {
     const child = spawnFn('/usr/bin/lp', args, { stdio: ['pipe', 'pipe', 'pipe'] })
-    let stderr = ''
-    let stdout = ''
+    const outChunks: Array<Buffer | string> = []
+    const errChunks: Array<Buffer | string> = []
     let settled = false
     const settle = (result: { ok: boolean; error?: string }) => {
       if (!settled) {
@@ -175,17 +186,20 @@ export async function printFileViaCups(
     }
     child.on('error', (err) => settle({ ok: false, error: err.message }))
     child.stdout.on('data', (chunk) => {
-      stdout += chunk
+      outChunks.push(chunk)
     })
     child.stderr.on('data', (chunk) => {
-      stderr += chunk
+      errChunks.push(chunk)
     })
     child.on('close', (code) => {
       if (code === 0) settle({ ok: true })
       else
         settle({
           ok: false,
-          error: stderr.trim() || stdout.trim() || `lp exited with code ${code}`,
+          error:
+            decodeChunks(errChunks).trim() ||
+            decodeChunks(outChunks).trim() ||
+            `lp exited with code ${code}`,
         })
     })
     child.stdin.on('error', () => undefined)

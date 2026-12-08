@@ -1,7 +1,7 @@
 {
   "source": "packages/docx-engine/tests/fixtures/truths/embedded-face-hhea/probe.docx",
   "paragraphs": 1,
-  "hashes": ["9329d22b8374b1fd"],
+  "hashes": ["24c6e2f5716e4e45"],
   "cellParagraphs": 0,
   "cellHashes": [],
   "boxParagraphs": 0,

@@ -2,7 +2,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import type { CSSProperties } from 'react'
 import type { DocDefaults, StyleInfo } from '@selfoffice/docx-engine'
 import type { StringKey, TFunc } from './i18n/locale'
-import { cssFontFamily } from './line-metrics'
+import { cssFontFamily } from './text-layout/font-rules'
 
 export type StyleMap = ReadonlyMap<string, StyleInfo>
 
@@ -243,6 +243,22 @@ export function styleLabel(info: Pick<StyleInfo, 'name'>, t: TFunc): string {
   const heading = /^heading\s*([1-9])$/i.exec(name)
   if (heading) return t('ribbonStyleHeadingN', { n: heading[1] })
   return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/**
+ * The name a paragraph's style goes by beside the text. A style the document
+ * does not define (no styles part) still reads as a name: the built-in one,
+ * or its id put back into words (built-in ids are the names without spaces).
+ */
+export function paragraphStyleLabel(
+  styleId: string | null,
+  styles: StyleMap | undefined,
+  t: TFunc,
+): string {
+  const id = styleId ?? defaultParagraphStyleId(styles) ?? 'Normal'
+  const info = styles?.get(id) ?? FALLBACK_STYLES.get(id)
+  if (info) return styleLabel(info, t)
+  return styleLabel({ name: id.replace(/([a-z])([A-Z0-9])|([A-Z])([0-9])/g, '$1$3 $2$4') }, t)
 }
 
 /** card preview: the style's resolved face, weight, slant, color and caps at gallery scale */

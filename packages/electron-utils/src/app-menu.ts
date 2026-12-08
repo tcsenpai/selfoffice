@@ -518,6 +518,29 @@ const LABELS: Record<string, Labels> = {
     nameWithAi: 'AI ile adlandır…',
     settings: 'Ayarlar…',
   },
+  hu: {
+    window: 'Ablak',
+    minimize: 'Kis méret',
+    closeWindow: 'Ablak bezárása',
+    edit: 'Szerkesztés',
+    undo: 'Visszavonás',
+    redo: 'Újra',
+    delete: 'Törlés',
+    view: 'Nézet',
+    reload: 'Újratöltés',
+    forceReload: 'Kényszerített újratöltés',
+    toggleDevTools: 'Fejlesztői eszközök',
+    actualSize: 'Tényleges méret',
+    zoomIn: 'Nagyítás',
+    zoomOut: 'Kicsinyítés',
+    fullscreen: 'Teljes képernyő',
+    help: 'Súgó',
+    about: 'A SelfOffice névjegye',
+    checkUpdates: 'Frissítések keresése…',
+    version: 'Verzió',
+    nameWithAi: 'Elnevezés AI-jal…',
+    settings: 'Beállítások…',
+  },
   'zh-TW': {
     window: '視窗',
     minimize: '最小化',
@@ -710,6 +733,10 @@ let settingsInvoker: (() => void) | null = null
 
 export function setSettingsInvoker(invoke: (() => void) | null): void {
   settingsInvoker = invoke
+}
+
+export function hasSettingsInvoker(): boolean {
+  return settingsInvoker !== null
 }
 
 export function settingsMenuItem(

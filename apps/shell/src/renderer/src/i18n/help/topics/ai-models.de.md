@@ -10,6 +10,7 @@ Modelle und Schlüssel werden in den Einstellungen konfiguriert (die Kontenzeile
 - **Websuche und Medien**: Die Websuche funktioniert ohne Schlüssel (kostenlose Kette; Anbieter mit Schlüssel sind optional). Bildgenerierung und Medienanalyse bleiben aus, bis ein AI-Media-Anbieter konfiguriert ist.
 - **Eigene Endpunkte (BYOK)**: Einstellungen ▸ KI erwartet eine Basis-URL und einen API-Schlüssel pro Protokoll — OpenAI-kompatibel, Anthropic, Gemini, DeepSeek, DashScope (qwen) und mehr. Schlüssel werden in der Einstellungsdatei der App auf diesem Rechner gespeichert und nur in den Anfrage-Headern gesendet. Atlas Cloud gehört zu den eingebauten Protokollen.
 - Je nach Fähigkeit lässt sich ein anderes Modell wählen: Chat/Erzeugung, Bilderzeugung, Bildanalyse.
+- **MiniMax H3-Image** und **MiniMax H3-Image Highspeed** stehen neben image-01 für die Bilderzeugung bereit (bis zu 16 Referenzbilder pro Bearbeitung).
 - **Verbindung testen**: prüft die Erreichbarkeit des Endpunkts und die Sichtbarkeit des Modells, bevor gespeichert wird.
 - Basis-URLs dürfen Pfad und Abfragezeichenfolge enthalten (Gateway-Stil); Endpunktpfade werden korrekt angehängt.
 

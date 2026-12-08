@@ -17,7 +17,7 @@ import type {
   PictureRenderNode,
   GlyphRun,
 } from '@selfoffice/pptx-render'
-import { patternGrid } from '@selfoffice/pptx-render'
+import { decorationLines, patternGrid, wavePoints } from '@selfoffice/pptx-render'
 import { classifyCjkScript } from '../shared/cjk-script'
 
 /**
@@ -620,8 +620,10 @@ export interface ShadowOverlay {
 const shadowOverlayCache = new Map<string, ShadowOverlay | null>()
 
 /** algn anchor → local point of the shape box the perspective transform pivots on ('b' is the OOXML default). */
-function algnPoint(algn: string | undefined, w: number, h: number): [number, number] {
+export function algnPoint(algn: string | undefined, w: number, h: number): [number, number] {
   const a = algn ?? 'b'
+  // 'ctr' is the middle; its letters are not sides
+  if (a === 'ctr') return [w / 2, h / 2]
   const x = a.includes('l') ? 0 : a.includes('r') ? w : w / 2
   const y = a.includes('t') ? 0 : a.includes('b') ? h : h / 2
   return [x, y]
@@ -1093,8 +1095,9 @@ export function clrChangeImage(
     const [fr, fg, fb] = [hex(f, 0), hex(f, 2), hex(f, 4)]
     const [tr, tg, tb] = [hex(t, 0), hex(t, 2), hex(t, 4)]
     const ta = t.length >= 8 ? hex(t, 6) : 255
-    // small per-channel tolerance absorbs rasterizer rounding (metafile conversions)
-    const TOL = 4
+    // PowerPoint keys JPEG ringing around the transparent colour too; 8 leaves
+    // visible 8x8 blocks, 16 matches its output on a scanned stamp
+    const TOL = 16
     try {
       const data = ctx.getImageData(0, 0, c.width, c.height)
       const px = data.data
@@ -1454,6 +1457,13 @@ export function presetToShapeKind(preset: string | undefined): ShapeKind {
   }
 }
 
+export interface GlyphDecoration {
+  points: number[]
+  stroke: string
+  strokeWidth: number
+  dash?: number[]
+}
+
 /** Absolute positioning of one glyph run as Konva Text (relative to the text box top-left). */
 export interface GlyphDraw {
   text: string
@@ -1465,6 +1475,10 @@ export interface GlyphDraw {
   fill: string
   fontStyle: string // 'bold' | 'italic' | 'bold italic' | 'normal'
   textDecoration: string // 'underline' / 'line-through' space-joined combination, '' = none
+  /** Underline styles, an underline colour or a double strike, as polylines relative to the node origin */
+  decorations?: GlyphDecoration[]
+  /** With decorations: the single-line form, for draws that place each character themselves */
+  plainDecoration?: string
   /** Letter spacing (px/char, may be negative) — layout width already includes it; drawing must feed it to Konva too */
   letterSpacing?: number
   /** Text outline (WordArt): stroke first then fill, so the stroke does not eat into glyph interiors */
@@ -1492,6 +1506,7 @@ export interface GlyphDraw {
   /** WordArt warp transforms (per-character; position is the char center when offsets are set) */
   scaleX?: number
   scaleY?: number
+  skewX?: number
   offsetX?: number
   offsetY?: number
   /** Picture bullet: image data URL drawn in an x/y/imageW/imageH box instead of text */
@@ -1533,6 +1548,14 @@ const FONT_STACK: Record<string, string> = {
   simhei: "SimHei, 'Heiti SC', sans-serif",
   楷体: "KaiTi, 'Kaiti SC', serif",
   仿宋: "FangSong, 'Songti SC', serif",
+  '\u534e\u6587\u6977\u4f53': "STKaiti, 'Kaiti SC', KaiTi, serif",
+  stkaiti: "STKaiti, 'Kaiti SC', KaiTi, serif",
+  '\u534e\u6587\u5b8b\u4f53': "STSong, 'Songti SC', SimSun, serif",
+  stsong: "STSong, 'Songti SC', SimSun, serif",
+  '\u534e\u6587\u4e2d\u5b8b': "STZhongsong, STSong, 'Songti SC', SimSun, serif",
+  '\u534e\u6587\u884c\u6977': "STXingkai, 'Xingkai SC', KaiTi, serif",
+  '\u534e\u6587\u4eff\u5b8b': "STFangsong, FangSong, 'Songti SC', serif",
+  '\u534e\u6587\u9ed1\u4f53': "STHeiti, SimHei, 'Heiti SC', sans-serif",
   等线: "DengXian, 'Microsoft YaHei', 'PingFang SC', sans-serif",
   dengxian: "DengXian, 'Microsoft YaHei', 'PingFang SC', sans-serif",
   // Western: consistent with the main-process metrics alias chain (calibri→Carlito→Arial etc.),
@@ -1724,6 +1747,9 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
   if (effectiveBold) styleParts.push('bold')
   if (run.italic) styleParts.push('italic')
   const family = displayFontFamily(run.fontFamily)
+  // rotated runs keep the node's own single line: the primitives are laid out unrotated
+  const lines = run.rotate90 || run.rotate270 ? [] : decorationLines(run)
+  const drawn = (kind: 'underline' | 'strike') => lines.some((l) => l.kind === kind)
   return {
     text: run.text,
     x: run.x,
@@ -1732,9 +1758,25 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
     fontFamily: family,
     fill: normalizeColor(run.color),
     fontStyle: styleParts.join(' ') || 'normal',
-    textDecoration: [run.underline ? 'underline' : '', run.strike ? 'line-through' : '']
+    textDecoration: [
+      run.underline && !drawn('underline') ? 'underline' : '',
+      run.strike && !drawn('strike') ? 'line-through' : '',
+    ]
       .filter(Boolean)
       .join(' '),
+    ...(lines.length
+      ? {
+          plainDecoration: [run.underline ? 'underline' : '', run.strike ? 'line-through' : '']
+            .filter(Boolean)
+            .join(' '),
+          decorations: lines.map((l) => ({
+            points: wavePoints(l),
+            stroke: normalizeColor(l.color ?? run.color),
+            strokeWidth: l.thickness,
+            ...(l.dash ? { dash: l.dash } : {}),
+          })),
+        }
+      : {}),
     ...((run.letterSpacingPx ?? 0) + (run.justifyExtraPx ?? 0)
       ? { letterSpacing: (run.letterSpacingPx ?? 0) + (run.justifyExtraPx ?? 0) }
       : run.kerningOff && !run.rtl
@@ -1796,7 +1838,7 @@ export function glyphToDraw(run: GlyphRun): GlyphDraw {
       ? {
           image: run.image,
           imageW: run.widthPx,
-          imageH: run.ascentPx ?? run.fontSizePx * 0.8,
+          imageH: (run.ascentPx ?? run.fontSizePx * 0.8) + (run.equation?.descentPx ?? 0),
           y: run.baselineY - (run.ascentPx ?? run.fontSizePx * 0.8),
         }
       : {}),

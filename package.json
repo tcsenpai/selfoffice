@@ -21,7 +21,11 @@
     "format": "node tools/format-changed.mjs --write",
     "format:check": "node tools/format-changed.mjs --check",
     "check:theme-colors": "node tools/check-theme-colors.mjs",
+    "check:docs-commands": "node tools/check-docs-commands.mjs",
     "check:inline-rules": "node tools/check-inline-rules.mjs",
+    "check:page-cut-readers": "node tools/check-page-cut-readers.mjs",
+    "check:table-layout-rules": "node tools/check-table-layout-rules.mjs",
+    "check:font-rules": "node tools/check-font-rules.mjs",
     "check:font-metrics-provenance": "node tools/check-font-metrics-provenance.mjs",
     "check:generated-fonts": "node tools/check-generated-fonts.mjs",
     "check:word-truths": "node tools/truths-coverage.mjs --check",
@@ -46,7 +50,7 @@
     "dist:linux": "npm run notices && npm run build:all && npm run dist:linux -w @selfoffice/shell"
   },
   "dependencies": {
-    "ws": "^8.21.1"
+    "ws": "^8.23.1"
   },
   "overrides": {
     "nanoid@3": "^3.3.17",

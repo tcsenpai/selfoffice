@@ -10,7 +10,7 @@
 
 ## 语言
 
-- 设置里可选 **22 种界面语言**：简体中文、English、日本語、한국어、Français、Deutsch、Español、ไทย、Bahasa Indonesia、Русский、العربية、Português、Italiano、Polski、Čeština、Nederlands、Bahasa Melayu、עברית、हिन्दी、繁體中文、Tiếng Việt、Türkçe。
+- 设置里可选 **23 种界面语言**：简体中文、English、日本語、한국어、Français、Deutsch、Español、ไทย、Bahasa Indonesia、Русский、العربية、Português、Italiano、Polski、Čeština、Nederlands、Bahasa Melayu、עברית、हिन्दी、繁體中文、Tiếng Việt、Türkçe、Magyar。
 - 切换立即生效并持久化；菜单栏（主进程菜单）随语言重建。
 
 ## 主题
@@ -22,6 +22,7 @@
 - **AI 侧边栏位置**（左或右）、**AI 面板文字大小**和**AI 对话拼写检查**。
 - **新文档中打开 AI 面板** —— 关闭，新文档开始时面板是收起的，点一下就到。
 - **所有文档自动保存** 会让每个编辑器默认开启自动保存；单个窗口仍然可以关掉。
+- **排除的文件夹** —— 其下的文件不会进入最近列表、搜索和会话恢复。
 - **默认保存位置**配**更改**按钮，以及**设为 Office 文档默认程序**，把 .docx / .xlsx / .pptx 交给 SelfOffice 处理。
 
 ## 生图、媒体与搜索

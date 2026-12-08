@@ -22,6 +22,7 @@ const api: PdfApi = {
   isUntitled: (path) => ipcRenderer.invoke(PDF_CHANNELS.isUntitled, path),
   validateTextEdits: (request) => ipcRenderer.invoke(PDF_CHANNELS.validateTextEdits, request),
   listEditFonts: () => ipcRenderer.invoke(PDF_CHANNELS.listEditFonts),
+  listFontFamilies: () => ipcRenderer.invoke(PDF_CHANNELS.listFontFamilies),
   canDrawText: (text, font, bold, italic) =>
     ipcRenderer.invoke(PDF_CHANNELS.canDrawText, text, font, bold, italic),
   listPageImages: (path) => ipcRenderer.invoke(PDF_CHANNELS.listPageImages, path),
@@ -40,6 +41,7 @@ const api: PdfApi = {
   mergePdf: (request) => ipcRenderer.invoke(PDF_CHANNELS.mergePdf, request),
   mergePages: (request) => ipcRenderer.invoke(PDF_CHANNELS.mergePages, request),
   replacePages: (request) => ipcRenderer.invoke(PDF_CHANNELS.replacePages, request),
+  restoreFile: (request) => ipcRenderer.invoke(PDF_CHANNELS.restoreFile, request),
   setPageSize: (request) => ipcRenderer.invoke(PDF_CHANNELS.setPageSize, request),
   splitPages: (request) => ipcRenderer.invoke(PDF_CHANNELS.splitPages, request),
   cropPages: (request) => ipcRenderer.invoke(PDF_CHANNELS.cropPages, request),
@@ -62,6 +64,7 @@ const api: PdfApi = {
   addSavedSignature: (data) => ipcRenderer.invoke(PDF_CHANNELS.addSignature, data),
   removeSavedSignature: (id) => ipcRenderer.invoke(PDF_CHANNELS.removeSignature, id),
   getUsername: () => ipcRenderer.invoke(PDF_CHANNELS.getUsername),
+  getDefaultZoom: () => ipcRenderer.invoke(PDF_CHANNELS.getDefaultZoom),
   onUsernameChanged: (handler) => {
     const listener = (_e: Electron.IpcRendererEvent, name: unknown) => {
       if (typeof name === 'string') handler(name)
@@ -90,6 +93,11 @@ const api: PdfApi = {
   },
   print: (job) => ipcRenderer.invoke(PDF_CHANNELS.print, job),
   printFile: (job) => ipcRenderer.invoke(PDF_CHANNELS.printFile, job),
+  printImposed: (job) => ipcRenderer.invoke(PDF_CHANNELS.printImposed, job),
+  imposePrint: (request) => ipcRenderer.invoke(PDF_CHANNELS.imposePrint, request),
+  saveImposedPdf: (request) => ipcRenderer.invoke(PDF_CHANNELS.saveImposedPdf, request),
+  paperSizes: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.paperSizes, queue),
+  printerDuplex: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.printerDuplex, queue),
   printerOptions: (queue: string) => ipcRenderer.invoke(PDF_CHANNELS.printerOptions, queue),
   listPrinters: () => ipcRenderer.invoke(PDF_CHANNELS.printers),
   onPrintRequest: (handler) => {

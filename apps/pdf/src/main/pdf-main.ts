@@ -1,6 +1,4 @@
 import {
-  constants,
-  copyFileSync,
   existsSync,
   linkSync,
   readFileSync,
@@ -10,13 +8,14 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { open, readFile, stat, writeFile } from 'node:fs/promises'
+import { open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { BrowserWindow, WebContentsView, app, dialog, ipcMain, shell } from 'electron'
 import type { WebContents } from 'electron'
 import {
   buildPrintableHtml,
   configuredAuthorName,
+  readPdfDefaultZoom,
   configuredDefaultSaveDir,
   contextMenuLabels,
   installContextMenu,
@@ -40,7 +39,9 @@ import {
 import {
   DRIVER_OPTION_NAMES,
   queryPrinterOptions,
+  queueHasDuplex,
 } from '@selfoffice/electron-utils/printer-options'
+import { copyFileExclusiveSync } from '@selfoffice/electron-utils/copy-file'
 
 /** 1-based file page positions for the lp `-P` page-list: integers within a
  * real document's reach, undefined = the whole document. Anything else is
@@ -53,6 +54,13 @@ function validPrintPages(pages: unknown): number[] | undefined {
   return clean.length === pages.length ? clean : undefined
 }
 import { CertificateEncryptionError, WrongPasswordError, decryptDocument } from './pdf-crypt'
+import { imposePrintPdf } from './print-imposition'
+import {
+  defaultPrinterName,
+  queryPaperSizes,
+  standardPapers,
+} from '@selfoffice/electron-utils/paper-sizes'
+import { sanitizePrintLayout } from '../shared/print-layout'
 import { buildExportImagePaths, hasValidExportPageNumbers } from './export-images'
 import type {
   ExportImagesRequest,
@@ -71,6 +79,8 @@ import type {
   PagePreviewRequest,
   ReplacePagesRequest,
   ReplacePagesResult,
+  RestoreFileRequest,
+  RestoreFileResult,
   SetPageSizeRequest,
   SetPageSizeResult,
   SplitPagesRequest,
@@ -214,6 +224,27 @@ const tDlg = createI18n({
     btnSave: 'Kaydet',
     btnDontSave: 'Kaydetme',
     btnCancel: 'İptal',
+  },
+  hu: {
+    dlgExportImages: 'Képek exportálása mappába',
+    dlgExtract: 'Oldalak kinyerése PDF-ként',
+    dlgInsert: 'Importálandó PDF kiválasztása',
+    dlgSplit: 'PDF felosztása mappába',
+    dlgMerge: 'Egyesítendő PDF-fájlok kiválasztása',
+    dlgMergeSave: 'Egyesített PDF mentése másként',
+    dlgMergePages: 'Egyesített oldalak mentése másként',
+    dlgReplace: 'Helyettesítő PDF kiválasztása',
+    dlgSplitPages: 'Felosztott oldalak mentése másként',
+    dlgRedactCopy: 'Kitakart másolat mentése másként',
+    dlgPickCertificate: 'Tanúsítványfájl kiválasztása',
+    dlgSignedCopy: 'Aláírt másolat mentése másként',
+    filterCertificate: 'Tanúsítványfájlok (.p12, .pfx)',
+    filterPdf: 'PDF-dokumentumok',
+    closeUnsavedMsg: 'A PDF-ben mentetlen módosítások vannak.',
+    closeUnsavedDetail: 'Mented a módosításokat a bezárás előtt?',
+    btnSave: 'Mentés',
+    btnDontSave: 'Ne mentsd',
+    btnCancel: 'Mégse',
   },
   ja: {
     dlgExportImages: '画像をフォルダに書き出す',
@@ -967,7 +998,7 @@ export interface NoClobberFileOps {
 
 const defaultNoClobberFileOps: NoClobberFileOps = {
   link: linkSync,
-  copyExclusive: (source, target) => copyFileSync(source, target, constants.COPYFILE_EXCL),
+  copyExclusive: copyFileExclusiveSync,
   unlink: unlinkSync,
   identity: (path) => {
     const stats = statSync(path, { bigint: true })
@@ -1221,6 +1252,9 @@ function registerPdfIpc(): void {
   ipcMain.handle(PDF_CHANNELS.consumePending, (e) => openPathByWc.get(e.sender.id) ?? null)
 
   ipcMain.handle(PDF_CHANNELS.getUsername, (): string => configuredAuthorName(app))
+  ipcMain.handle(PDF_CHANNELS.getDefaultZoom, () =>
+    readPdfDefaultZoom(join(app.getPath('userData'), 'app-settings.json')),
+  )
 
   ipcMain.handle(PDF_CHANNELS.printers, async (e) => {
     const printers = await e.sender.getPrintersAsync()
@@ -1265,6 +1299,91 @@ function registerPdfIpc(): void {
     // validated against the opened document, spooled as lp's -P page-list
     const pages = validPrintPages(req.pages)
     return printFileViaCups(req.path, opts, pages)
+  })
+
+  // Page layouts (the dialog's Page Sizing & Handling): the sheets are laid out
+  // here from the flushed, granted file, still vector (print-imposition.ts)
+  const imposedFor = async (
+    sender: Electron.WebContents,
+    request: unknown,
+  ): Promise<Uint8Array> => {
+    const req = (typeof request === 'object' && request !== null ? request : {}) as Record<
+      string,
+      unknown
+    >
+    if (typeof req.path !== 'string' || !allowedByWc.get(sender.id)?.has(req.path)) {
+      throw new Error('pdf: path not granted to this view')
+    }
+    const pages = validPrintPages(req.pages)
+    if (req.pages !== undefined && pages === undefined) {
+      throw new Error('pdf: malformed page selection')
+    }
+    return imposePrintPdf(
+      new Uint8Array(await readFile(req.path)),
+      pages,
+      sanitizePrintLayout(req.layout),
+    )
+  }
+
+  // Page Setup's papers: the queue's own on the Mac (its PPD, as macOS shows
+  // them), the standard papers elsewhere and for "Any printer"
+  // ('*' = "Any printer"; '' = the system's default printer)
+  ipcMain.handle(PDF_CHANNELS.paperSizes, async (_e, queue: unknown) => {
+    const standard = standardPapers(app.getLocale())
+    if (process.platform !== 'darwin' || typeof queue !== 'string' || queue === '*') return standard
+    const name = queue || (await defaultPrinterName())
+    if (!name) return standard
+    const found = await queryPaperSizes(name)
+    return { ...found, defaultName: found.defaultName ?? standard.defaultName }
+  })
+
+  ipcMain.handle(PDF_CHANNELS.printerDuplex, async (_e, queue: unknown) => {
+    if (process.platform !== 'darwin' || typeof queue !== 'string') return null
+    const name = queue || (await defaultPrinterName())
+    return name ? ((await queueHasDuplex(name)) ?? null) : null
+  })
+
+  ipcMain.handle(PDF_CHANNELS.printImposed, async (e, request: unknown) => {
+    try {
+      const bytes = await imposedFor(e.sender, request)
+      return await printPdfViaCups(bytes, printJobOptions(request))
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle(PDF_CHANNELS.imposePrint, async (e, request: unknown) => {
+    try {
+      const bytes = await imposedFor(e.sender, request)
+      // one file per view, overwritten by the next job and removed with the view
+      const target = join(app.getPath('temp'), `selfoffice-print-${e.sender.id}.pdf`)
+      await writeFile(target, bytes)
+      let granted = allowedByWc.get(e.sender.id)
+      if (!granted) allowedByWc.set(e.sender.id, (granted = new Set()))
+      if (!granted.has(target)) {
+        granted.add(target)
+        e.sender.once('destroyed', () => void rm(target, { force: true }).catch(() => undefined))
+      }
+      return { ok: true, path: target }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle(PDF_CHANNELS.saveImposedPdf, async (e, request: unknown) => {
+    try {
+      const bytes = await imposedFor(e.sender, request)
+      const name = (request as { suggestedName?: unknown }).suggestedName
+      const targetPath = uniqueGeneratedPdfPath(
+        configuredDefaultSaveDir(app),
+        typeof name === 'string' && name ? name : 'print-layout.pdf',
+      )
+      await writeFile(targetPath, bytes)
+      openGeneratedPdf(targetPath)
+      return { ok: true, savedPath: targetPath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
   })
 
   ipcMain.handle(PDF_CHANNELS.readFile, async (e, path: unknown) => {
@@ -1665,6 +1784,11 @@ function registerPdfIpc(): void {
     return listEditFonts()
   })
 
+  ipcMain.handle(PDF_CHANNELS.listFontFamilies, async (): Promise<string[]> => {
+    const { listFontFamilies } = await import('./text-edit')
+    return listFontFamilies()
+  })
+
   ipcMain.handle(
     PDF_CHANNELS.canDrawText,
     async (_e, text: unknown, font: unknown, bold: unknown, italic: unknown): Promise<boolean> => {
@@ -1980,6 +2104,27 @@ function registerPdfIpc(): void {
   )
 
   ipcMain.handle(
+    PDF_CHANNELS.restoreFile,
+    async (e, request: RestoreFileRequest): Promise<RestoreFileResult> => {
+      const { path, bytes } = request ?? {}
+      // a buffer from the renderer's realm (the web build's worker) fails instanceof
+      if (
+        typeof path !== 'string' ||
+        !allowedByWc.get(e.sender.id)?.has(path) ||
+        Object.prototype.toString.call(bytes) !== '[object ArrayBuffer]'
+      ) {
+        return { ok: false, error: 'pdf: path not granted to this view' }
+      }
+      try {
+        await writePdfAtomically(path, new Uint8Array(bytes))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  )
+
+  ipcMain.handle(
     PDF_CHANNELS.setPageSize,
     async (e, request: SetPageSizeRequest): Promise<SetPageSizeResult> => {
       const { path, width, height } = request ?? {}
@@ -2154,7 +2299,15 @@ function registerPdfIpc(): void {
   )
 
   ipcMain.on(PDF_CHANNELS.releaseCertificate, (e, certId: unknown) => {
-    releaseCertEntry(certEntryOf(e.sender.id, certId))
+    if (typeof certId !== 'string') return
+    const entries = certEntriesByWc.get(e.sender.id)
+    const entry = entries?.get(certId)
+    if (!entry) return
+    releaseCertEntry(entry)
+    // The renderer releases when its dialog closes (selfoffice#2927): the id stops
+    // resolving, so inspect and sign cannot start from it again
+    entries!.delete(certId)
+    if (entries!.size === 0) certEntriesByWc.delete(e.sender.id)
   })
 
   ipcMain.handle(

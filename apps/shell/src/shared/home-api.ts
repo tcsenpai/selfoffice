@@ -23,6 +23,7 @@ import type {
   KbSearchHit,
 } from '@selfoffice/agent-core'
 import type { AiPanelPrefs } from '@selfoffice/ui/ai-panel-prefs'
+import type { MeasurementUnit, MeasurementUnitState } from '@selfoffice/ui/measurement'
 
 export interface AttachmentAddResult {
   accepted: AttachmentInfo[]
@@ -71,6 +72,7 @@ export type UiLanguage =
   | 'zh-TW'
   | 'vi'
   | 'tr'
+  | 'hu'
 
 /** UI theme preference */
 export type UiTheme = 'light' | 'dark' | 'system'
@@ -86,6 +88,9 @@ export type DocTheme = 'follow' | 'light' | 'dark'
 /** mirrors AUTHOR_NAME_MAX in @selfoffice/electron-utils (the renderer cannot import it) */
 export const AUTHOR_NAME_MAX = 120
 
+/** mirrors PDF_DEFAULT_ZOOMS in electron-utils; kept literal so the renderer never pulls node code */
+export type PdfDefaultZoom = 'width' | 'page' | 'last'
+
 export interface AuthorNameSetting {
   /** stored override; '' means "use fallback" */
   value: string
@@ -97,6 +102,16 @@ export interface AutoSaveDefault {
   on: boolean
   updatedAt: number
 }
+
+/**
+ * The ceilings a delimited import (a .csv/.tsv opened as a workbook) may
+ * reach, in megabytes. The core owns them (the gateway's csv-limits); the
+ * shell offers them as a setting.
+ */
+export {
+  CSV_IMPORT_DEFAULT_LIMIT_MB,
+  CSV_IMPORT_LIMIT_CHOICES_MB,
+} from '@selfoffice/xlsx-gateway/gateway/csv-limits'
 
 /** local MCP server state (persisted in userData/app-settings.json) */
 export interface McpStatus {
@@ -192,6 +207,7 @@ export type DecisionEndpoint =
   | 'liquid'
   | 'liquid-ultra'
   | 'openai'
+  | 'gemini'
   | 'cloudflare'
   | 'cloudflare-flash'
   | 'kev'
@@ -287,6 +303,8 @@ export interface HomeApi {
   kbSearch(query: { q: string; limit?: number }): Promise<KbSearchHit[]>
   /** one page of a corpus file's parsed text (path must be in kbList) */
   kbRead(path: string, offset: number): Promise<KbReadPage>
+  /** let this view read a corpus file as an attachment (path must be in kbList) */
+  kbGrantMention(path: string): Promise<boolean>
   /** write the AI's markdown as a new .md / .docx in the save folder; resolves to its path */
   kbCreateDocument(request: {
     title: string
@@ -402,16 +420,29 @@ export interface HomeApi {
   getDocumentTheme(): Promise<DocTheme>
   /** switch + persist the document page theme; broadcasts 'app:document-theme-changed' to all web contents */
   setDocumentTheme(theme: DocTheme): Promise<void>
+  /** app-wide measurement unit (rulers and length fields in every editor); explicit = picked, not the region default */
+  getMeasurementUnit(): Promise<MeasurementUnitState>
+  /** persist the unit (null = follow the UI language); broadcasts 'app:measurement-unit-changed' to all web contents */
+  setMeasurementUnit(unit: MeasurementUnit | null): Promise<MeasurementUnitState>
   /** AutoSave default applied by every editor window (persisted in userData/app-settings.json) */
   getAutoSaveDefault(): Promise<AutoSaveDefault>
   /** persist the AutoSave default; broadcasts 'app:auto-save-default-changed' to all web contents */
   setAutoSaveDefault(on: boolean): Promise<void>
+  /** the ceiling a delimited import (a .csv/.tsv opened as a workbook) may reach, in MB */
+  getCsvImportLimit(): Promise<number>
+  /** persist that ceiling; the editors take it at once */
+  setCsvImportLimit(mb: number): Promise<void>
   /** whether long-idle background tabs release their renderer once many are open (default on) */
   getTabSleepEnabled(): Promise<boolean>
   setTabSleepEnabled(on: boolean): Promise<void>
   /** whether the documents open at the last close reopen at launch (default off) */
   getRestoreLastSession(): Promise<boolean>
   setRestoreLastSession(on: boolean): Promise<void>
+  /** folders excluded from recents, search and session restore (selfoffice#2844) */
+  getExcludedFolders(): Promise<string[]>
+  setExcludedFolders(paths: string[]): Promise<string[]>
+  /** a directory picker for the exclusion editor; no side effects */
+  pickExcludedFolder(): Promise<string | null>
   /** current local MCP server state (running/enabled/port/url) */
   getMcpStatus(): Promise<McpStatus>
   /** enable/disable the MCP server and/or change its port/background/logging; applies and persists, returns the new state */
@@ -431,6 +462,9 @@ export interface HomeApi {
   getAuthorName(): Promise<AuthorNameSetting>
   getLegacyImportPrompt(): Promise<boolean>
   setLegacyImportPrompt(prompt: boolean): Promise<boolean>
+  /** Settings → General default zoom for PDFs without a remembered position */
+  getPdfDefaultZoom(): Promise<PdfDefaultZoom>
+  setPdfDefaultZoom(zoom: PdfDefaultZoom): Promise<PdfDefaultZoom>
   /** persist; broadcasts 'app:author-name-changed' (the effective name) to all web contents */
   setAuthorName(value: string): Promise<AuthorNameSetting>
   /** AI panel text size + chat-input spellcheck (persisted in userData/app-settings.json) */
@@ -633,10 +667,15 @@ export const HOME_CHANNELS = {
   setDocumentTheme: 'home:set-document-theme',
   getAutoSaveDefault: 'home:get-auto-save-default',
   setAutoSaveDefault: 'home:set-auto-save-default',
+  getCsvImportLimit: 'home:get-csv-import-limit',
+  setCsvImportLimit: 'home:set-csv-import-limit',
   getTabSleepEnabled: 'home:get-tab-sleep-enabled',
   setTabSleepEnabled: 'home:set-tab-sleep-enabled',
   getRestoreLastSession: 'home:get-restore-last-session',
   setRestoreLastSession: 'home:set-restore-last-session',
+  getExcludedFolders: 'home:get-excluded-folders',
+  setExcludedFolders: 'home:set-excluded-folders',
+  pickExcludedFolder: 'home:pick-excluded-folder',
   getMcpStatus: 'home:get-mcp-status',
   setMcpSettings: 'home:set-mcp-settings',
   getMcpLogs: 'home:get-mcp-logs',
@@ -645,6 +684,8 @@ export const HOME_CHANNELS = {
   getAuthorName: 'home:get-author-name',
   getLegacyImportPrompt: 'home:get-legacy-import-prompt',
   setLegacyImportPrompt: 'home:set-legacy-import-prompt',
+  getPdfDefaultZoom: 'home:get-pdf-default-zoom',
+  setPdfDefaultZoom: 'home:set-pdf-default-zoom',
   setAuthorName: 'home:set-author-name',
   getAiPanelPrefs: 'home:get-ai-panel-prefs',
   setAiPanelPrefs: 'home:set-ai-panel-prefs',

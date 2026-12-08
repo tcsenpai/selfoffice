@@ -43,6 +43,8 @@ export const MARKDOWN_CHANNELS = {
   setImageHost: 'markdown:set-image-host',
   getMarkdownTheme: 'markdown:get-theme',
   setMarkdownTheme: 'markdown:set-theme',
+  getMarkdownPageSize: 'markdown:get-page-size',
+  setMarkdownPageSize: 'markdown:set-page-size',
   uploadImage: 'markdown:upload-image',
   viewImage: 'selfoffice:view-image',
   exportRequest: 'markdown:export-request',
@@ -320,6 +322,8 @@ export interface ExportPdfRequest {
   suggestedName: string
   /** headless export mode only: write here instead of opening the save dialog */
   outPath?: string
+  /** Sheet in inches picked in the reader (#2950); absent = the stock A4 */
+  pageSize?: { width: number; height: number }
 }
 
 export type ImageExportPreparation =
@@ -337,6 +341,7 @@ export interface ImageData {
 
 /** API exposed by preload to the renderer (window.markdownApi) */
 import type { MarkdownTheme } from './markdown-theme'
+import type { MarkdownPageSize } from './markdown-page'
 export interface MarkdownApi {
   /** Take the md path pending for this view (queued at tab creation); null = new untitled document */
   consumePending(): Promise<string | null>
@@ -436,6 +441,9 @@ export interface MarkdownApi {
   /** Paper theme for the editor (default = the light/dark document theme) */
   getMarkdownTheme(): Promise<MarkdownTheme>
   setMarkdownTheme(theme: MarkdownTheme): Promise<MarkdownTheme>
+  /** The picked page geometry (view width and PDF export sheet); 'auto' = stock */
+  getMarkdownPageSize(): Promise<MarkdownPageSize>
+  setMarkdownPageSize(size: MarkdownPageSize): Promise<MarkdownPageSize>
   getImageHost(): Promise<ImageHostConfig | null>
   /** Validate and persist the image host configuration; returns null on invalid input */
   setImageHost(config: ImageHostConfig | null): Promise<ImageHostConfig | null>

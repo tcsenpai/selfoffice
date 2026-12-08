@@ -1,7 +1,7 @@
 {
   "source": "packages/docx-engine/tests/fixtures/truths/autospace-gap-xavg/probe.docx",
   "paragraphs": 2,
-  "hashes": ["54c905ddcf61c97a", "4c848ea358f641ed"],
+  "hashes": ["d27dd47ab0366744", "4c848ea358f641ed"],
   "cellParagraphs": 0,
   "cellHashes": [],
   "boxParagraphs": 0,

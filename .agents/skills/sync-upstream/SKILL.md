@@ -9,6 +9,15 @@ SelfOffice is a **fork of genoffice and stays one**: SelfOffice brand, `@selfoff
 scope, BYOK / local AI, nothing locked to Genspark. This skill is the manual fallback for
 `.github/workflows/sync-upstream.yml` (red run, conflict, or a long-stale fork).
 
+## The idea
+
+Upstream is a feature source, not a master copy. We take what GenOffice builds and re-apply
+it **our way**: its features and fixes land, but wired to BYOK / Claude subscription / local
+AI, branded SelfOffice, with our removals kept. When a merged feature calls something
+Genspark-hosted, keep the feature and rewire it (`resolveAiSettings` / `activeProvider`), do
+not drop it and do not ship the hosted call. After every sync, site and README copy follow
+the new features (see the last sections).
+
 ## The rule
 
 | Upstream change                                                                                           | What we do                                                                                                        |

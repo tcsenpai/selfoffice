@@ -10,7 +10,8 @@
  */
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cssFontFamily, lineHeightFactor } from '../src/renderer/line-metrics'
+import { cssFontFamily, lineHeightFactor } from '../src/renderer/text-layout/font-rules'
+import { resolveDeclaredFace } from '../src/renderer/font-resolve'
 import { advanceEm, glyphBoundsEm, readWoff2 } from './helpers/woff2-metrics'
 
 const FONTS = join(__dirname, '../src/renderer/fonts')
@@ -31,6 +32,21 @@ describe('SelfOffice Cordia / Sarabun (Word Thai metrics)', () => {
     }
     for (const [cp, adv] of Object.entries(expected)) {
       expect(advanceEm(cordia, Number(cp)), `U+${Number(cp).toString(16)}`).toBeCloseTo(adv, 3)
+    }
+  })
+
+  it('maps the legacy Thai forms of U+F700-F71A to glyphs', () => {
+    for (const font of [cordia, cordiaBold, sarabun, sarabunBold]) {
+      for (let cp = 0xf700; cp <= 0xf71a; cp++) {
+        expect(font.cmap.get(cp), `U+${cp.toString(16)}`).toBeDefined()
+      }
+      // low tone marks are the default forms; the shifted ones are variants
+      for (let i = 0; i < 5; i++) {
+        expect(font.cmap.get(0xf70a + i)).toBe(font.cmap.get(0x0e48 + i))
+        expect(font.cmap.get(0xf705 + i)).not.toBe(font.cmap.get(0x0e48 + i))
+      }
+      expect(advanceEm(font, 0xf702)).toBe(0)
+      expect(advanceEm(font, 0xf700)).toBeGreaterThan(0.3)
     }
   })
 
@@ -70,9 +86,12 @@ describe('SelfOffice Cordia / Sarabun (Word Thai metrics)', () => {
     expect(cssFontFamily('Tahoma')).not.toContain('SelfOffice Cordia')
   })
 
-  it('line factors follow the Word faces (Cordia hhea 1.147, Sarabun 1.31)', () => {
+  it('line factors follow the Word faces (Cordia hhea 1.147, Sarabun 1.31; shipped faces real)', () => {
+    expect(resolveDeclaredFace('TH SarabunIT\u0e59')?.family).toBe('Cordia New')
     expect(lineHeightFactor('TH SarabunIT\u0e59')).toBeCloseTo(1.147, 3)
     expect(lineHeightFactor('Cordia New')).toBeCloseTo(1.147, 3)
     expect(lineHeightFactor('TH SarabunPSK')).toBeCloseTo(1.31, 3)
+    expect(lineHeightFactor('Angsana New')).toBe(1.3508)
+    expect(lineHeightFactor('Browallia New')).toBe(1.2495)
   })
 })

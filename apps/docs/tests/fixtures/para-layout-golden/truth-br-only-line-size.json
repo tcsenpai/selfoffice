@@ -1,7 +1,7 @@
 {
   "source": "packages/docx-engine/tests/fixtures/truths/br-only-line-size/probe.docx",
   "paragraphs": 2,
-  "hashes": ["79b5c7a77287912e", "a4035a1e32e72a92"],
+  "hashes": ["842981f1204e531e", "c82546b61800b855"],
   "cellParagraphs": 0,
   "cellHashes": [],
   "boxParagraphs": 0,

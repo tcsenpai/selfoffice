@@ -89,6 +89,12 @@
   --sheets-shadow-slicer: 0 6px 18px rgb(15 40 30 / 14%);
   --sheets-shadow-toast: 0 4px 16px rgb(0 0 0 / 18%);
   --sheets-shadow-composer: 0 6px 30px rgb(0 0 0 / 8%);
+  /* View ▸ Page Layout: the desk the pages lie on, and their rulers */
+  --sheets-page-layout-bg: #e4e4e4;
+  --sheets-page-shadow: 0 1px 4px rgb(0 0 0 / 22%);
+  --sheets-ruler-bg: #ffffff;
+  --sheets-ruler-margin: #d6d6d6;
+  --sheets-ruler-ink: #6b6b6b;
 
   /* Same stack as docs/slides — an Inter fallback here made ribbon labels
      render in a different face than the other apps on machines with Inter */
@@ -132,6 +138,11 @@
   --sheets-validation-prompt-border: #8f8663;
   --sheets-validation-prompt-ink: #f2ecd0;
   --sheets-validation-prompt-shadow: rgb(0 0 0 / 45%);
+  --sheets-page-layout-bg: #1b1b1b;
+  --sheets-page-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+  --sheets-ruler-bg: #2b2b2b;
+  --sheets-ruler-margin: #3c3c3c;
+  --sheets-ruler-ink: #a3a3a3;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -164,6 +175,11 @@
     --sheets-validation-prompt-border: #8f8663;
     --sheets-validation-prompt-ink: #f2ecd0;
     --sheets-validation-prompt-shadow: rgb(0 0 0 / 45%);
+    --sheets-page-layout-bg: #1b1b1b;
+    --sheets-page-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+    --sheets-ruler-bg: #2b2b2b;
+    --sheets-ruler-margin: #3c3c3c;
+    --sheets-ruler-ink: #a3a3a3;
   }
 }
 
@@ -407,12 +423,37 @@ textarea:disabled {
   color: var(--text-muted);
 }
 
+/* Queries & Connections: a row that can refresh here ends with a Refresh button. */
+.queries-list li {
+  display: flex;
+}
+
+.queries-list li > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.queries-list .query-refresh {
+  flex: none;
+  width: auto;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .excel-header {
   position: relative;
   z-index: 10;
   /* same divider weight as the docs/slides ribbons: their --border-strong, no drop shadow */
   border-bottom: 1px solid var(--border-strong);
-  background: var(--surface);
+  /* Excel's grey chrome; the ribbon band sits on it as a raised card */
+  background: var(--ribbon-frame-bg);
+}
+
+.excel-header .ribbon {
+  margin: 2px 8px 6px;
+  border-radius: 8px;
+  box-shadow: var(--ribbon-card-shadow);
 }
 
 /* The ribbon's dropdown popovers render inside this header, so their z-index
@@ -449,7 +490,7 @@ textarea:disabled {
   /* same tab-row metrics as PowerPoint's ribbon (slides app): 5px top inset, no
      bottom padding, no divider line — the row blends into the band below */
   padding: 5px 10px 0;
-  background: var(--surface);
+  background: var(--ribbon-frame-bg);
   /* the tab row doubles as the frameless-window drag region */
   -webkit-app-region: drag;
   user-select: none;
@@ -1419,6 +1460,77 @@ html.selfoffice-popover-open .ribbon-tabs {
   color: inherit;
 }
 
+/* Tight band (ribbon-fit.ts): set only while the band would otherwise scroll,
+ * before any group drops its labels. Where everything fits none of this
+ * applies, so the band keeps the metrics it shares with Docs and Slides. The
+ * compact density (⌥⌘K) keeps its own tuned metrics. Only horizontal values
+ * change, so the 80px band height is untouched. */
+.excel-header:not(.ribbon-compact) .ribbon.ribbon-tight {
+  gap: 0;
+  padding-inline: 6px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tight > .ribbon-group:not(:has(.ai-entry)) {
+  padding-inline: 5px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tight .ribbon-tool.large,
+.excel-header:not(.ribbon-compact) .ribbon-tight .ribbon-tool.accent {
+  min-width: 0;
+  padding-inline: 5px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tight .select-like:not(.compact) {
+  min-width: 88px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tight .inline-tools {
+  gap: 2px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tight .inline-tools > button:not(.labeled) {
+  width: 24px;
+  min-width: 24px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tight .inline-tools button.labeled {
+  gap: 4px;
+  padding-inline: 5px;
+}
+
+.excel-header:not(.ribbon-compact) .ribbon-tight .menu-select > .select-like.compact {
+  gap: 3px;
+  padding-inline: 5px;
+}
+
+/* Adaptive fit, second step: a group that still does not fit shows its small
+ * labeled buttons and menu triggers as icons only. font-size 0 takes the
+ * label text out without touching the markup; the glyphs are px-sized SVGs,
+ * and text glyphs get their size back below. data-tip keeps every name on
+ * hover.
+ *
+ * Only controls that carry an icon are compressed: the icon is what is left
+ * to recognise them by. A trigger that shows a value instead of a command
+ * name (Scale to Fit Width / Height: "Automatic", "1 page") has no icon and
+ * keeps its text, and so does a styles row that holds such a dropdown (an
+ * invisible cover dropdown, as on Format as Table, does not count). */
+.ribbon-group.icons-only .inline-tools button.labeled:has(.tool-symbol),
+.ribbon-group.icons-only .menu-select > .select-like.compact:has(.tool-symbol) .menu-select-value,
+.ribbon-group.icons-only
+  .styles-row:has(.tool-symbol):not(:has(.menu-select:not(.menu-select-cover))) {
+  gap: 0;
+  font-size: 0;
+}
+
+.ribbon-group.icons-only
+  .styles-row:has(.tool-symbol):not(:has(.menu-select:not(.menu-select-cover))) {
+  gap: 2px;
+}
+
+.ribbon-group.icons-only .tool-symbol {
+  font-size: 15px;
+}
+
 .menu-select .menu-select-value {
   display: inline;
   min-width: 0;
@@ -1606,13 +1718,17 @@ html.selfoffice-popover-open .ribbon-tabs {
   align-content: center;
 }
 
-/* The View tab's Show group holds five toggles. Stacked in one column they
-   need 83px and the ribbon band has 75px, so the last one — the
-   cross-highlight toggle — was sliced off by the band's overflow clip.
-   Two columns fit with room to spare. */
+/* The View tab's Show group: two columns, as on Excel's View tab, so the
+   toggles fit the ribbon band's height. */
 .check-column.check-column-view {
-  grid-template-columns: repeat(2, max-content);
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
   column-gap: 14px;
+}
+
+.check-item:disabled {
+  opacity: 0.45;
 }
 
 /* Page Layout's Gridlines/Headings column captions. */
@@ -1724,6 +1840,37 @@ button.check-item:hover {
   font-size: 14px;
 }
 
+.workbook-opening-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 240px;
+}
+
+.workbook-opening-bar {
+  width: 240px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.workbook-opening-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.workbook-opening-percent {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.workbook-opening-cancel {
+  margin-top: 4px;
+}
+
 .csv-empty-notice {
   position: absolute;
   z-index: 20;
@@ -1787,6 +1934,14 @@ button.check-item:hover {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Excel's mode indicator (Ready / Enter / Edit) leads the status bar */
+.status-mode {
+  flex: none;
+  min-width: 44px;
+  color: var(--text-primary);
   white-space: nowrap;
 }
 
@@ -2874,6 +3029,7 @@ textarea:focus {
 }
 
 .page-break-line {
+  position: relative;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -2898,6 +3054,40 @@ textarea:focus {
 
 .page-break-col.manual {
   border-left-style: solid;
+}
+
+.page-break-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.page-break-handle.row {
+  width: 100%;
+  height: 7px;
+  cursor: row-resize;
+}
+
+.page-break-handle.col {
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.page-break-drag-guide {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.page-break-drag-guide.row {
+  border-top: 2px solid var(--sheets-excel-blue);
+}
+
+.page-break-drag-guide.col {
+  border-left: 2px solid var(--sheets-excel-blue);
 }
 
 .allow-edit-list {
@@ -4179,6 +4369,16 @@ textarea:focus {
 /* Insert Icons dialog */
 .icons-dialog {
   width: 560px;
+}
+
+/* nine categories are wider than the card: they wrap instead of widening
+   the single grid column (and with it the grid and the actions) past it */
+.icons-dialog .dialog-tabs {
+  flex-wrap: wrap;
+}
+
+.icons-dialog .dialog-tabs button {
+  white-space: nowrap;
 }
 
 .icons-toolbar {
@@ -5781,13 +5981,55 @@ textarea:focus {
  * system colors inside the popups resolve to their dark variants: the menu
  * item buttons only carry Univer's dark-mode text class, so their labels turn
  * white on the light menu surface and vanish (selfoffice#2041). Track Univer's
- * own dark flag so its popups get the UA scheme matching what they render. */
-.univer-popup {
+ * own dark flag so its popups get the UA scheme matching what they render.
+ * Submenus portal to body, outside .univer-popup (selfoffice#2960). */
+.univer-popup,
+[data-u-context-menu-submenu] {
   color-scheme: light;
 }
 
-.univer-dark .univer-popup {
+.univer-dark .univer-popup,
+.univer-dark [data-u-context-menu-submenu] {
   color-scheme: dark;
+}
+
+/* The right-click menu must never be taller than the window (selfoffice#2603).
+ * Univer caps its panel with an inline `max-height` that React writes once,
+ * and a second hook (`useScrollYOverContainer`) erases that inline value the
+ * first time any menu fits — a row/column header menu, or the cell menu in a
+ * tall window. React never writes it back, so the next long cell menu renders
+ * at full height: pinned to the top edge, running off the bottom, with nothing
+ * to scroll. Holding the cap in the stylesheet makes it independent of that
+ * inline value; `!important` also outranks the hook's own fallback, which
+ * measures against the workbook area instead of the window the popup is
+ * positioned in. The panel already scrolls (`overflow-y: auto`) once capped,
+ * and Univer places the popup from the capped height, so it stays on screen.
+ * 16px matches Univer's own 8px viewport padding on each side. */
+.univer-popup > section > .univer-overflow-y-auto {
+  max-height: calc(100vh - 16px) !important;
+}
+
+/* The right-click menu at the pitch of a macOS menu, as Excel shows it. Univer
+ * gives every item a 32px minimum and 4px between items, 36px a row, so the
+ * cell menu stands about 870px tall. Items take 24px with no gap between them;
+ * the 4px above and below each separator stays, so the groups still read
+ * apart. Submenus portal to body and get the same rows. */
+.univer-popup > section > .univer-overflow-y-auto,
+.univer-popup > section > .univer-overflow-y-auto .univer-grid,
+[data-u-context-menu-submenu] .univer-grid {
+  row-gap: 0;
+}
+
+.univer-popup > section > .univer-overflow-y-auto button.univer-min-h-8,
+[data-u-context-menu-submenu] button.univer-min-h-8 {
+  min-height: 24px;
+}
+
+/* A submenu Univer keeps for its 500 ms close delay once the pointer has
+ * moved to another item: hidden at once (context-submenu-switch.ts). */
+[data-u-context-menu-submenu][data-submenu-stale] {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .ai-msg-undelivered {
@@ -5861,6 +6103,16 @@ textarea:focus {
   transform: translate(-50%, 0);
 }
 
+.app-toast.top-right {
+  left: auto;
+  right: 16px;
+  transform: translateY(-8px);
+}
+
+.app-toast.top-right.show {
+  transform: translateY(0);
+}
+
 .app-toast.error {
   background: var(--sheets-toast-error-bg);
 }
@@ -5873,6 +6125,10 @@ textarea:focus {
 
 .app-toast.success .app-toast-icon {
   color: var(--sheets-toast-ok);
+}
+
+.app-toast.info .app-toast-icon {
+  color: var(--accent);
 }
 
 /* Shape gallery dropdown (slides/docs parity: grouped, outline-icon grid) */
@@ -5976,6 +6232,52 @@ textarea:focus {
   padding: 14px 12px;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* View ▸ Page Layout: the printed pages laid over the grid canvas, which
+   keeps the formula bar and the sheet tabs in reach. */
+.page-layout-view {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  background: var(--sheets-page-layout-bg);
+}
+
+.page-layout-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--sheets-page-layout-bg);
+}
+
+.page-layout-message {
+  margin: auto;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* View ▸ Zoom: Excel's percent box over Zoom to 100%. */
+.zoom-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  font-size: 12px;
+}
+
+.zoom-box input {
+  width: 64px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.styles-row.as-button.active {
+  background: var(--accent-soft);
 }
 
 .watch-table {
@@ -7494,4 +7796,129 @@ body:has(.note-pictures-pane) .threaded-comments-pane {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+}
+
+.streamed-filter-panel {
+  box-sizing: border-box;
+  width: min(400px, 90vw);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-menu);
+  font-size: 13px;
+}
+
+.streamed-filter-tabs,
+.streamed-filter-footer,
+.streamed-filter-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.streamed-filter-panel button,
+.streamed-filter-search {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  padding: 4px 8px;
+}
+
+.streamed-filter-panel button:disabled {
+  opacity: 0.45;
+}
+
+.streamed-filter-tabs button {
+  flex: 1;
+  margin-block: 8px;
+}
+
+.streamed-filter-tabs button[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.streamed-filter-search,
+.streamed-filter-checklist {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.streamed-filter-checklist {
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px;
+}
+
+.streamed-filter-checklist label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 25px;
+  padding-inline: 4px;
+}
+
+.streamed-filter-checklist label span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.streamed-filter-checklist input {
+  accent-color: var(--accent);
+}
+
+.streamed-filter-checklist small {
+  opacity: 0.7;
+}
+
+.streamed-filter-items {
+  height: 175px;
+  overflow: auto;
+}
+
+.streamed-filter-footer > div {
+  display: flex;
+  gap: 6px;
+}
+
+.streamed-filter-panel .streamed-filter-confirm {
+  background: var(--color-btn-primary);
+  color: var(--color-btn-primary-text);
+  border-color: transparent;
+}
+
+/* ---- Sheet tab bar in Excel's order: ‹ › | tabs | + ----
+ * Univer's sheet bar renders [add + sheet list] [tabs] [scroll arrows, only
+ * while the tabs overflow]. Reordered as Excel draws it: the scroll arrows
+ * lead, the add button follows the last tab. While the tabs fit, Univer
+ * leaves its arrows out, so two inert chevrons hold their place, the way
+ * Excel shows its arrows disabled. */
+#univer-container footer > section > div:first-child > div:first-child {
+  order: 2;
+  margin-left: 8px;
+}
+
+#univer-container footer > section > div:first-child > div:nth-child(2) {
+  order: 1;
+}
+
+#univer-container footer > section > div:first-child > div:nth-child(3) {
+  order: 0;
+}
+
+#univer-container footer > section > div:first-child:not(:has(> div:nth-child(3)))::before {
+  order: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 10px 0 4px;
+  color: var(--text-muted);
+  content: '\2039\00a0\00a0\00a0\203A';
+  font-size: 15px;
+  pointer-events: none;
 }

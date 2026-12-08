@@ -623,10 +623,12 @@ describe('buildChartSpaceXml 3D kinds (generate → parse round-trip)', () => {
     expect(m.rotXDeg).toBe(30)
     expect(m.series[0]!.values).toEqual([3, 1, 2])
   })
-  it('bar3D writes c:bar3DChart with three axes + c:view3D and parses back as pseudo-3D bar', () => {
+  it('bar3D writes c:bar3DChart + c:view3D as PowerPoint does and parses back as pseudo-3D bar', () => {
     const xml = buildChartSpaceXml({ kind: 'bar3D', ...data })
     expect(xml).toContain('<c:bar3DChart>')
-    expect(xml).toContain('<c:serAx>')
+    // clustered columns share one depth row: no series axis, a third axis id of 0
+    expect(xml).not.toContain('<c:serAx>')
+    expect(xml).toContain('<c:axId val="0"/></c:bar3DChart>')
     expect(xml).toContain('<c:view3D><c:rotX val="15"/>')
     const m = parseChartXml(xml)!
     expect(m.kind).toBe('bar')
@@ -1580,5 +1582,16 @@ describe('parseChartXml: data table and value cache format', () => {
     expect(
       parseChartXml(xml.replace(/<c:dTable>[\s\S]*<\/c:dTable>/, ''))!.dataTable,
     ).toBeUndefined()
+  })
+})
+
+describe('seriesless chart', () => {
+  it('keeps a plot with no c:ser as a chart model (title survives, no series)', () => {
+    const m = parseChartXml(
+      `<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Orders</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="col"/><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="1"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>`,
+    )
+    expect(m).not.toBeNull()
+    expect(m!.series).toEqual([])
+    expect(m!.title).toBe('Orders')
   })
 })

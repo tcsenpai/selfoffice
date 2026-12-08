@@ -10,6 +10,7 @@ Modele i klucze konfiguruje się w ustawieniach (wiersz konta w lewym dolnym rog
 - **Wyszukiwanie w sieci i media**: wyszukiwanie w sieci działa bez klucza (darmowy łańcuch; dostawcy z kluczem są opcjonalni). Generowanie obrazów i analiza multimediów pozostają wyłączone, dopóki nie skonfigurujesz dostawcy AI Media.
 - **Własne punkty końcowe (BYOK)**: Ustawienia ▸ Model AI przyjmuje adres bazowy i klucz API dla każdego protokołu — zgodny z OpenAI, Anthropic, Gemini, DeepSeek, DashScope (qwen) i inne. Klucze są przechowywane w pliku ustawień aplikacji na tym komputerze i wysyłane wyłącznie w nagłówkach żądań. Atlas Cloud należy do wbudowanych protokołów.
 - Dla każdej funkcji można wybrać inny model: czat/generowanie, generowanie obrazów, analiza obrazów.
+- Do generowania obrazów dostępne są **MiniMax H3-Image** i **MiniMax H3-Image Highspeed** obok image-01 (do 16 obrazów referencyjnych przy edycji).
 - **Testuj połączenie**: sprawdza osiągalność punktu końcowego i widoczność modelu przed zapisaniem.
 - Adresy bazowe mogą zawierać ścieżkę i ciąg zapytania (w stylu bramy); ścieżki punktów końcowych są dokładnie doklejane.
 

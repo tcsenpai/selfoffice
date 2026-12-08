@@ -45,7 +45,21 @@ export const es = {
   appBreakInserted: 'salto de página insertado en la selección',
   appBreakRemoved: 'salto de página quitado',
   appBreakNoneHere: 'No hay ningún salto de página manual en la selección.',
-  appCrossHighlight: 'Resaltar fila y columna activas',
+  appCrossHighlight: 'Celda de enfoque',
+  appFocusCellTip: 'Resaltar la fila y la columna de la celda activa',
+  appZoomTo100: 'Zoom al 100 %',
+  appSplit: 'Dividir',
+  appSplitTip: 'Dividir la ventana en paneles que se desplazan por separado',
+  appPageLayoutView: 'Diseño de página',
+  appPageLayoutViewTitle:
+    'Ver la hoja página a página tal como se imprime y agregar encabezados y pies de página',
+  appPageLayoutAddHeader: 'Haga clic para agregar encabezado',
+  appPageLayoutAddFooter: 'Haga clic para agregar pie de página',
+  appPageLayoutLoading: 'Distribuyendo las páginas…',
+  appPageLayoutUnavailable: 'Ahora no se pueden mostrar las páginas de esta hoja.',
+  appRuler: 'Regla',
+  appRulerTip: 'Mostrar reglas junto a las páginas (vista Diseño de página)',
+  appSheetRightToLeft: 'Hoja de derecha a izquierda',
   appCrossHighlightOn: 'Resaltado de fila y columna activado.',
   appCrossHighlightOff: 'Resaltado de fila y columna desactivado.',
   appPageBreakPreviewTitle: 'Mostrar los límites de página en la cuadrícula',
@@ -560,6 +574,7 @@ export const es = {
   appBridgeUnavailable:
     'El puente de archivos de escritorio no está disponible. Reinicie la aplicación Electron.',
   appOpenCanceled: 'Selección de libro cancelada.',
+  appImportCanceled: 'Importación cancelada.',
   appOpeningWorkbook: 'Abriendo libro…',
   appOpened: 'Se abrió {name} — las ediciones de celdas se vuelven a guardar con ⌘S.',
   appOpenFailed: 'No se puede abrir el libro.',
@@ -698,6 +713,10 @@ export const es = {
   appRecalcPartial:
     'Fórmulas recalculadas según sus ediciones — {count} conservaron valores en caché (funciones que faltan en el motor de reserva).',
   appRecalcDone: 'Fórmulas recalculadas según sus ediciones ({count} celdas, motor de reserva).',
+  appReadOnlyIndexing:
+    'Vista previa de solo lectura mientras se comprueba la protección de la hoja.',
+  appReadOnlyMetadataFailed:
+    'No se pudo comprobar la protección de la hoja de forma anticipada. Podrás editarla cuando termine la indexación.',
   appIndexing: 'Indexando {name}: {rows} filas listas.',
   appStreamingRows: 'Cargando {name} por streaming: {rows} filas disponibles.',
   appLoadRangeFailed: 'No se puede cargar el rango visible.',
@@ -1487,6 +1506,9 @@ export const es = {
   appFindTitle: 'Buscar y seleccionar ⌘F',
   appReplace: 'Reemplazar',
   appGoTo: 'Ir a',
+  appModeReady: 'Listo',
+  appModeEnter: 'Introducir',
+  appModeEdit: 'Modificar',
   appInsertCells: 'Insertar celdas…',
   appDeleteCells: 'Eliminar celdas…',
   appProtectedCellBlocked:

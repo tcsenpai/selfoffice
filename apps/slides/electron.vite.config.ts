@@ -18,15 +18,35 @@ const workspaceAlias = {
     here,
     '../../packages/pptx-engine/src/named-action.ts',
   ),
+  '@selfoffice/pptx-engine/transition-kinds': resolve(
+    here,
+    '../../packages/pptx-engine/src/transition-kinds.ts',
+  ),
   '@selfoffice/pptx-engine/custgeom': resolve(here, '../../packages/pptx-engine/src/custgeom.ts'),
   '@selfoffice/pptx-engine/background-promote': resolve(
     here,
     '../../packages/pptx-engine/src/background-promote.ts',
   ),
+  '@selfoffice/pptx-engine/chart-subkind': resolve(
+    here,
+    '../../packages/pptx-engine/src/chart-subkind.ts',
+  ),
   '@selfoffice/pptx-engine/model3d': resolve(here, '../../packages/pptx-engine/src/model3d.ts'),
+  '@selfoffice/pptx-engine/anim-presets': resolve(
+    here,
+    '../../packages/pptx-engine/src/anim-presets.ts',
+  ),
+  '@selfoffice/pptx-engine/anim-behaviors': resolve(
+    here,
+    '../../packages/pptx-engine/src/anim-behaviors.ts',
+  ),
   '@selfoffice/pptx-engine/chart-workbook': resolve(
     here,
     '../../packages/pptx-engine/src/chart-workbook.ts',
+  ),
+  '@selfoffice/pptx-engine/chartex-build': resolve(
+    here,
+    '../../packages/pptx-engine/src/chartex-build.ts',
   ),
   '@selfoffice/pptx-engine': resolve(here, '../../packages/pptx-engine/src/index.ts'),
   '@selfoffice/pptx-ops/op-docs': resolve(here, '../../packages/pptx-ops/src/op-docs.ts'),
@@ -40,6 +60,22 @@ const workspaceAlias = {
   '@selfoffice/pipelines/slides/layout-audit': resolve(
     here,
     '../../packages/pipelines/src/slides/layout-audit.ts',
+  ),
+  '@selfoffice/pipelines/slides/design-parts': resolve(
+    here,
+    '../../packages/pipelines/src/slides/design-parts.ts',
+  ),
+  '@selfoffice/pipelines/slides/prompts': resolve(
+    here,
+    '../../packages/pipelines/src/slides/prompts.ts',
+  ),
+  '@selfoffice/pipelines/slides/deck-style': resolve(
+    here,
+    '../../packages/pipelines/src/slides/deck-style.ts',
+  ),
+  '@selfoffice/pipelines/slides/outline': resolve(
+    here,
+    '../../packages/pipelines/src/slides/outline.ts',
   ),
   '@selfoffice/pipelines/slides': resolve(here, '../../packages/pipelines/src/slides/index.ts'),
   // Metafile (EMF/WMF) rasterizer shared with the docs engine (renderer-only: needs canvas)
