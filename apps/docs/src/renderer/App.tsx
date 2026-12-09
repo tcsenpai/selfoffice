@@ -63,6 +63,7 @@ import {
   createZoomWheelClassifier,
   useAutoSavePref,
   useAiSidebarEnabled,
+  isCommandKey,
 } from '@selfoffice/ui'
 import { commentAnchors, commentIdsAt, wordRangeAtCaret } from './editor/comments'
 import { isCommandLetter } from './command-letter'
@@ -157,6 +158,7 @@ import {
   listStylesXml,
   styleRestoreUpserts,
   styleSetUpserts,
+  builtInTableStyle,
   styleSetXmlOf,
   themeOfXml,
   themedDocxBytes,
@@ -245,6 +247,7 @@ import {
 } from './hf-sections'
 import { installHfFloatEdit, tagHfFloatEl } from './editor/hf-float-edit'
 import { HF_MARGIN_SKIP, hfBandAt, pageMarginBands } from './editor/hf-margin-hit'
+import { loadBuiltInTableStyleInfos } from './editor/built-in-table-style-infos'
 import { hfFooterLine, hfLayoutResolved, hfPhantomSpec, hfWithPhantom } from './hf-phantom'
 import { hfVariantHeightsPx, sectionHfHeights } from './hf-heights'
 import { makeGapNotesEl, measureNoteHeightDom, noteRowMetrics } from './editor/note-dom'
@@ -1769,6 +1772,8 @@ export function App() {
   const fontSettingsVersionRef = useRef(0)
   const fontSettingsPendingRef = useRef<Promise<void> | null>(null)
   const [styleUpserts, setStyleUpserts] = useState<Record<string, StyleUpsert>>({})
+  const styleUpsertsRef = useRef(styleUpserts)
+  styleUpsertsRef.current = styleUpserts
   const [comments, setCommentsState] = useState<CommentInfo[]>([])
   // Synchronous mirror of the comments state: an agent turn can run several
   // reply_comment calls with no render in between, and each id allocation
@@ -1897,6 +1902,17 @@ export function App() {
   const [themeFonts, setThemeFonts] = useState<ThemeFonts | null>(null)
   const [themeFontsDirty, setThemeFontsDirty] = useState(false)
   const [themeColors, setThemeColors] = useState<ThemeColors | null>(null)
+  // Word's built-in table styles under the document theme, for Table Design
+  const builtInTableStylesRef = useRef<Map<string, StyleInfo> | null>(null)
+  useEffect(() => {
+    let live = true
+    void loadBuiltInTableStyleInfos(themeColors).then((infos) => {
+      if (live) builtInTableStylesRef.current = infos
+    })
+    return () => {
+      live = false
+    }
+  }, [themeColors])
   const [themeColorsDirty, setThemeColorsDirty] = useState(false)
   const [themeFormat, setThemeFormat] = useState<ThemeFormat | null>(null)
   const [customSets, setCustomSets] = useState<CustomStyleSet[]>(customStyleSets)
@@ -4476,6 +4492,35 @@ export function App() {
   }, [editor, fieldValue, doc, layoutNow])
 
   // editorRef: lets the handlePaste closure (the useEditor config exists before the instance) reach the instance
+  /**
+   * A table style as drawn: the document's own, else Word's built-in one. A
+   * built-in style the gallery wrote into this document in this session reads
+   * as the built-in one (under the document's theme), so it looks the same
+   * before and after the document's style list is read again.
+   */
+  function tableStyleDisplayOf(styleId: string) {
+    const builtIn = builtInTableStylesRef.current?.get(styleId)?.tableDisplay
+    const pending = styleUpsertsRef.current[styleId]
+    if (builtIn && pending?.sourceXml === builtInTableStyle(styleId)?.xml) return builtIn
+    return ribbonStylesRef.current?.get(styleId)?.tableDisplay ?? builtIn
+  }
+
+  function defaultTableStyleId(): string | null {
+    const styles = ribbonStylesRef.current
+    const own = [...(styles?.values() ?? [])].find(
+      (info) =>
+        info.type === 'table' && (info.isDefault || info.name.toLowerCase() === 'normal table'),
+    )
+    if (own) return own.styleId
+    const pending = aiStyleUpsertsRef.current.TableNormal
+    return styles?.has('TableNormal') || (pending && !pending.remove) ? 'TableNormal' : null
+  }
+
+  // the table style layer reads the same table styles as the gallery's command
+  useEffect(() => {
+    if (!editor) return
+    editor.storage.tableStyleLayer.lookup = (styleId) => tableStyleDisplayOf(styleId)
+  }, [editor])
   useEffect(() => {
     editorRef.current = editor
     zoteroControllerRef.current = null
@@ -8535,7 +8580,7 @@ export function App() {
         // the looser tests below would also take these chords (Find answers any ⌘F)
         return
       }
-      if ((e.metaKey || e.ctrlKey) && isCommandLetter(e, 'o')) {
+      if (isCommandKey(e) && isCommandLetter(e, 'o')) {
         e.preventDefault()
         void openFile()
       }
@@ -8557,20 +8602,14 @@ export function App() {
         }
       }
       // Go To: ⌥⌘G on the Mac (Word for Mac), Ctrl+G elsewhere
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        e.altKey === IS_MAC &&
-        e.code === 'KeyG' &&
-        doc
-      ) {
+      if (isCommandKey(e) && !e.shiftKey && e.altKey === IS_MAC && e.code === 'KeyG' && doc) {
         e.preventDefault()
         setShowFind(true)
         setFindFocusGoTo((n) => n + 1)
       }
       // Word dialog shortcuts: Font ⌘D / Paragraph ⌥⌘M / Hyperlink ⌘K
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         isCommandLetter(e, 'd') &&
@@ -8580,12 +8619,12 @@ export function App() {
         e.preventDefault()
         setShowFontDialog(true)
       }
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyM' && doc && canEdit) {
+      if (isCommandKey(e) && e.altKey && e.code === 'KeyM' && doc && canEdit) {
         e.preventDefault()
         setShowParaDialog(true)
       }
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         isCommandLetter(e, 'k') &&
@@ -8620,14 +8659,7 @@ export function App() {
         r: 'right',
         j: 'justify',
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        !e.altKey &&
-        e.key in ALIGN_KEYS &&
-        editor &&
-        canEdit
-      ) {
+      if (isCommandKey(e) && !e.shiftKey && !e.altKey && e.key in ALIGN_KEYS && editor && canEdit) {
         e.preventDefault()
         // route into a focused textbox sub-editor, like the ribbon does
         const target = getActiveSubEditor() ?? editor
@@ -8637,7 +8669,7 @@ export function App() {
       // layouts (AZERTY) make e.key unreliable
       const SPACING_KEYS: Record<string, number> = { Digit1: 1, Digit2: 2, Digit5: 1.5 }
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         e.code in SPACING_KEYS &&
@@ -8660,14 +8692,7 @@ export function App() {
         e.preventDefault()
         if (!getActiveSubEditor()) applyParagraphStyle(editor, 'p', ribbonStylesRef.current)
       }
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        e.altKey &&
-        !e.shiftKey &&
-        e.code in STYLE_KEYS &&
-        editor &&
-        canEdit
-      ) {
+      if (isCommandKey(e) && e.altKey && !e.shiftKey && e.code in STYLE_KEYS && editor && canEdit) {
         e.preventDefault()
         // textboxes have no heading nodes — same gate as the ribbon style gallery
         if (!getActiveSubEditor())
@@ -8675,7 +8700,7 @@ export function App() {
       }
       // Word grow/shrink font ⇧⌘. / ⇧⌘, — via the ribbon closure so bursts stay coalesced
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         e.shiftKey &&
         !e.altKey &&
         (e.code === 'Period' || e.code === 'Comma') &&
@@ -8687,7 +8712,7 @@ export function App() {
       }
       // Word's one-point nudge ⌘] / ⌘[
       if (
-        (e.metaKey || e.ctrlKey) &&
+        isCommandKey(e) &&
         !e.shiftKey &&
         !e.altKey &&
         (e.code === 'BracketRight' || e.code === 'BracketLeft') &&
@@ -8713,7 +8738,7 @@ export function App() {
             : e.code === 'Comma'
               ? 'subscript'
               : null
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && vertAlign && editor && canEdit) {
+      if (isCommandKey(e) && !e.altKey && vertAlign && editor && canEdit) {
         e.preventDefault()
         runCommand(vertAlign)
       }
@@ -8739,7 +8764,7 @@ export function App() {
         const out = IS_MAC ? macOutdentKey : e.shiftKey
         if (!getActiveSubEditor()) stepParagraphIndent(editor, out ? -1 : 1)
       }
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyT' && editor && canEdit) {
+      if (isCommandKey(e) && !e.altKey && e.code === 'KeyT' && editor && canEdit) {
         e.preventDefault()
         if (!getActiveSubEditor()) stepHangingIndent(editor, e.shiftKey ? -1 : 1)
       }
@@ -8753,12 +8778,12 @@ export function App() {
         if (editor && !getActiveSubEditor()) clearParagraphFormatting(editor)
       }
       // Formatting marks: ⌘8 in Word for Mac, Ctrl+Shift+8 on Windows
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'Digit8' && doc) {
+      if (isCommandKey(e) && !e.altKey && e.code === 'Digit8' && doc) {
         e.preventDefault()
         runCommand('show-marks')
       }
       // Track changes ⇧⌘E; forced by an editing restriction it cannot be turned off
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'KeyE' && doc) {
+      if (isCommandKey(e) && e.shiftKey && !e.altKey && e.code === 'KeyE' && doc) {
         e.preventDefault()
         if (!isProtected && !trackChangesForced) toggleTrackChangesByUser()
       }
@@ -8769,13 +8794,13 @@ export function App() {
       }
       // New comment ⌥⌘A (Word for Mac; Windows Word's Ctrl+Alt+M stays on the
       // Paragraph dialog here)
-      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyA' && doc && canEdit) {
+      if (isCommandKey(e) && e.altKey && e.code === 'KeyA' && doc && canEdit) {
         e.preventDefault()
         runCommand('insert-comment')
       }
       // Footnote ⌥⌘F, endnote ⌥⌘E on the Mac / Ctrl+Alt+D on Windows. The
       // endnote key is platform-exclusive: ⌥⌘D belongs to the macOS Dock.
-      if ((e.metaKey || e.ctrlKey) && e.altKey && doc && canEdit) {
+      if (isCommandKey(e) && e.altKey && doc && canEdit) {
         const endnoteCode = IS_MAC ? 'KeyE' : 'KeyD'
         const note = e.code === 'KeyF' ? 'footnote' : e.code === endnoteCode ? 'endnote' : null
         if (note) {
@@ -9328,10 +9353,14 @@ export function App() {
     labelMainDocument: doc?.parsed.mailMergeMainType === 'mailingLabels',
     showTableDesignTab: () => setRibbonTabRequest({ tab: 'tableDesign', nonce: Date.now() }),
     defineTableStyle: (style) => {
-      upsertStyleDef(
-        ribbonStylesRef.current?.has('TableNormal') ? { ...style, basedOn: 'TableNormal' } : style,
-      )
+      const base = defaultTableStyleId()
+      upsertStyleDef(base && base !== style.styleId ? { ...style, basedOn: base } : style)
     },
+    defaultTableStyleId,
+    hasStyle: (styleId) =>
+      !!ribbonStylesRef.current?.has(styleId) ||
+      (!!aiStyleUpsertsRef.current[styleId] && !aiStyleUpsertsRef.current[styleId].remove),
+    tableStyleDisplay: (styleId) => tableStyleDisplayOf(styleId),
     showObjectFormatTab: () => {
       const tab = formatState.imageSelected
         ? 'pictureFormat'
