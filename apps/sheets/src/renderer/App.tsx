@@ -1,4 +1,5 @@
 import { focusWorksheet } from './sheet-focus'
+import { SHEET_ZOOM_BASE, clampZoomPercent, percentFromRatio, ratioFromPercent } from './zoom-range'
 import {
   activateFormulaClosure,
   applyDefinedNames,
@@ -107,6 +108,7 @@ import {
   CellValueType,
   getNumfmtParseValueFilter,
   BooleanNumber,
+  ICommandService,
   InterceptorEffectEnum,
   isRealNum,
   IUndoRedoService,
@@ -518,6 +520,7 @@ import { installExcel365Functions } from './excel-365-functions'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRateFallback } from './rate-function'
+import { installLookupArrayVectorFix } from './lookup-vector'
 import {
   handleRibbonCommand as handleRibbonCommandImpl,
   type RibbonCommandContext,
@@ -1152,6 +1155,11 @@ export function App({
     return commitActiveCellEditor(editor).catch(() => false)
   }, [])
   const refreshSelectionFormatRef = useRef<() => void>(() => {})
+  /// Every zoom entry point (Ctrl+wheel, the status-bar slider, the +/- buttons)
+  /// goes through the one function the grid installs, so all of them keep
+  /// working while a cell is being edited. It takes the percent the user sees
+  /// (zoom-range.ts).
+  const applyZoomRef = useRef<(percent: number) => void>(() => {})
   const chartEditRef = useRef<(chartPath: string, edit: ChartEditData) => void>(() => {})
   const chartVectorRef = useRef<(chartPath: string, range: string) => Promise<ChartVectorRead>>(
     () => Promise.reject(new Error('Workbook not ready.')),
@@ -2429,6 +2437,33 @@ export function App({
     // Univer places the open cell editor once; keep it on its cell while the
     // grid scrolls (the bridge refresh is a no-op when no editor is open)
     const editorScrollFollow = installEditorScrollFollow(runtime)
+    /// Zoom with a cell editor open. `worksheet.zoom()` runs
+    /// SetZoomRatioCommand, whose handler returns false while the editor is
+    /// visible (Excel zooms anyway); the operation it delegates to is the same
+    /// call without that guard, so every entry point uses it to stay one path.
+    /// Two things the command did for us have to be done here: the facade's
+    /// SheetZoomChanged event only fires for the command, and the editor
+    /// overlay sits wherever Univer last placed it — on open, or on the last
+    /// scroll — so it is re-placed on the next frame. It takes the percent the
+    /// user sees and draws it at the platform's ratio (zoom-range.ts). Unlike
+    /// `worksheet.zoom()` the operation has no 0.1 floor, so 10% on a Mac
+    /// draws at 0.075 and is still 10% in the status bar and the file.
+    const applyZoom = (percent: number): void => {
+      const workbook = runtime.univerAPI.getActiveWorkbook()
+      const sheet = workbook?.getActiveSheet()
+      if (!workbook || !sheet) return
+      void runtime.univer
+        .__getInjector()
+        .get(ICommandService)
+        .executeCommand(SET_ZOOM_OPERATION, {
+          unitId: workbook.getId(),
+          subUnitId: sheet.getSheetId(),
+          zoomRatio: ratioFromPercent(percent),
+        })
+      setZoomPercent(clampZoomPercent(percent))
+      editorScrollFollow.refresh()
+    }
+    applyZoomRef.current = applyZoom
     // Excel's Ready / Enter / Edit indicator in the status bar
     const cellModeDispose = installCellModeWatch(runtime, setCellMode)
     // Load-time wrap-row measures queue until Univer's auto-height
@@ -2602,6 +2637,9 @@ export function App({
     })
     // RATE converges near -100% via bisection instead of erroring.
     const rateFallbackDisposable = installRateFallback(runtime)
+    // LOOKUP over a 2-D lookup_vector still answers from result_vector, the
+    // way Excel reduces the range, instead of the engine's array form.
+    const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
@@ -2819,7 +2857,7 @@ export function App({
       runtime.univerAPI.Event.SheetZoomChanged,
       ({ worksheet }) => {
         setAiSelectionAskAnchor(null)
-        setZoomPercent(Math.round(worksheet.getZoom() * 100))
+        setZoomPercent(percentFromRatio(worksheet.getZoom()))
       },
     )
     // In-cell editor open/closed, read by the AutoSave tick: saving reloads
@@ -2866,7 +2904,7 @@ export function App({
         // formula view is per-sheet (sheetView/@showFormulas)
         applyShowFormulasView(runtime, lazyWorkbookRef.current, activeSheet.getSheetId())
         // zoom is per-sheet state; echo the new sheet's level
-        setZoomPercent(Math.round(activeSheet.getZoom() * 100))
+        setZoomPercent(percentFromRatio(activeSheet.getZoom()))
         refreshSelectionFormatRef.current()
         visualViewportKeyRef.current = ''
         if (!lazyWorkbookRef.current) {
@@ -3060,6 +3098,15 @@ export function App({
                 pendingCopySource = undefined
               } else {
                 recordSheetInsert(state.editJournal, id, name)
+                // a new sheet starts at Univer's own 1.0, not at what 100% draws
+                // at on this platform (zoom-range.ts): it would show larger than
+                // the workbook's other sheets
+                if (SHEET_ZOOM_BASE !== 1) {
+                  setTimeout(() => {
+                    const added = runtime.univerAPI.getActiveWorkbook()?.getSheetBySheetId(id)
+                    if (added && added.getZoom() === 1) added.zoom(ratioFromPercent(100))
+                  }, 0)
+                }
               }
             }
           } else if (event.id === 'sheet.mutation.remove-sheet') {
@@ -3380,7 +3427,8 @@ export function App({
             !isSheetRemoved(state.editJournal, zoom.subUnitId)
           ) {
             recordPageSetup(state.editJournal, zoom.subUnitId, {
-              zoomScale: Math.min(400, Math.max(10, Math.round(zoom.zoomRatio * 100))),
+              // the percent the user sees, which is Excel's (zoom-range.ts)
+              zoomScale: percentFromRatio(zoom.zoomRatio),
             })
             setPendingEdits(journalSize(state.editJournal))
           }
@@ -4056,10 +4104,16 @@ export function App({
     const disposeWheelZoom = gridHost
       ? installWheelZoomSteps(gridHost, {
           isCellEditing: () => editingCellRef.current,
-          getZoom: () => runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getZoom(),
-          setZoom: (zoom) => {
-            runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.zoom(zoom)
+          // the steps run on the percent the user sees (zoom-range.ts), not
+          // rounded, so a continuous pinch keeps its fraction of a percent
+          getZoom: () => {
+            const ratio = runtime.univerAPI.getActiveWorkbook()?.getActiveSheet()?.getZoom()
+            return ratio === undefined ? undefined : ratio / SHEET_ZOOM_BASE
           },
+          setZoom: (zoom) => applyZoom(zoom * 100),
+          // Univer's own pinch stops at the ratio limits of its facade, 0.1-4:
+          // 10-400% only where 100% draws at 1.0
+          continuousZoom: SHEET_ZOOM_BASE !== 1,
         })
       : () => undefined
     let selectionAskRaf: number | null = null
@@ -4239,6 +4293,7 @@ export function App({
       errorAlignDisposable.dispose()
       cellFilenameDisposable.dispose()
       rateFallbackDisposable.dispose()
+      lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
@@ -4934,6 +4989,7 @@ export function App({
       chartEditRef,
       shapeEditRef,
       refreshSelectionFormatRef,
+      applyZoom: (percent) => applyZoomRef.current(percent),
       selectedVisual,
       selectedChart,
       setMessage,
@@ -5454,9 +5510,20 @@ export function App({
     }
     const cellCounts = workbookCellCounts(selected.sheets)
     const progressive = selected.sheets.some((sheet) => sheet.progressive)
+    // `<calcPr fullCalcOnLoad="1"/>`: the file declares its cached formula
+    // results stale, so the engine has to hold the formulas to show the numbers
+    // the file means — otherwise the session displays the caches the file just
+    // called out of date. The recalculation budget still applies.
+    const recalcOnLoad =
+      selected.fullCalcOnLoad === true &&
+      !recalcOverBudgetAtOpen(selected.fileBytes, cellCounts.gridCells)
     let initialViewportReady = false
     function scheduleProgressiveFullLoad(): void {
-      if (!initialViewportReady || !progressiveFullLoadMode(state.file.sheets)) return
+      if (
+        !initialViewportReady ||
+        !progressiveFullLoadMode(state.file.sheets, state.file.fullCalcOnLoad === true)
+      )
+        return
       const load = (): void => {
         const runtime = univerRef.current
         if (!runtime || lazyWorkbookRef.current !== state || state.flags.preloadComplete) return
@@ -5567,7 +5634,7 @@ export function App({
       showFormulaSheets: new Set(
         selected.sheets.filter((sheet) => sheet.showFormulas).map((sheet) => sheet.id),
       ),
-      formulaMode: !progressive && opensInFormulaMode(cellCounts),
+      formulaMode: !progressive && opensInFormulaMode(cellCounts, recalcOnLoad),
       editJournal: createEditJournal(),
       flags: { preloadComplete: false, preloadRunning: false },
       closure: {
@@ -5826,7 +5893,7 @@ export function App({
         // apply the opening sheet's formula view (sheetView/@showFormulas)
         applyShowFormulasView(runtime, state, worksheet.getSheetId())
         setActiveSheetId(worksheet.getSheetId())
-        if (progressive) setZoomPercent(Math.round(worksheet.getZoom() * 100))
+        if (progressive) setZoomPercent(percentFromRatio(worksheet.getZoom()))
         syncProgressivePreview(worksheet.getSheetId())
         queueVisualInstall(
           runtime,

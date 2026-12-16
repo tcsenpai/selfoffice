@@ -895,6 +895,11 @@ export const workbookFileSchema = z
     /// workbookView/@activeTab — sheet index Excel had active on save.
     /// Defaulted so a stale sidecar binary keeps opening on the first sheet.
     activeTab: z.number().int().nonnegative().default(0),
+    /// `<calcPr fullCalcOnLoad="1"/>`: the file marks its own cached formula
+    /// results stale and asks every reader to recompute before showing them.
+    /// The main process reads it out of the package; absent means "caches are
+    /// the file's own results", which is what an older build reports.
+    fullCalcOnLoad: z.boolean().optional(),
     styles: z.array(cellStyleSchema),
     dxfStyles: z.array(cellStyleSchema),
     visuals: z.array(visualObjectSchema),
@@ -3597,7 +3602,7 @@ export interface McpCommandResult {
 
 export interface DesktopApi {
   /** open any shell-routed document path (an AI answer's filenav citation) */
-  openSourcePath(path: string): Promise<void>
+  openSourcePath(path: string, opts?: { page?: number }): Promise<void>
   /** current UI language (persisted by the shell in app-settings.json) */
   getLanguage(): Promise<'zh' | 'en' | 'ja' | 'ko' | 'fr' | 'de' | 'es' | 'th' | 'id' | 'ru' | 'ar'>
   /** BCP 47 tag of the OS region, whose decimal and group separators the grid follows */
