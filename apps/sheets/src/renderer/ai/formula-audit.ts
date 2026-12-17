@@ -10,6 +10,7 @@ import { formatAddress, parseAddress } from '@selfoffice/xlsx-gateway/domain/cel
 import type { CellScalar } from '@selfoffice/xlsx-gateway/domain/workbook.types'
 import { qualifierMatches, type StructuralOp } from '@selfoffice/xlsx-gateway/gateway/xlsx-structure'
 import { containsUnresolvedNames, parseFormulaReferences } from '../formula-closure'
+import { withCanonicalNumbers } from '../number-separators'
 import { lazySheetScreenExtent } from '../univer-state'
 import { readSheetRangeMapped } from '../univer-sync'
 import { fileRangeToScreenRange, fileToScreen } from '../view-transform'
@@ -115,7 +116,7 @@ function backfillFormulaValue(
     const worksheet = ctx.univerRef.current?.univerAPI
       .getActiveWorkbook()
       ?.getSheetBySheetId(sheetId)
-    return (worksheet?.getRange(address).getValue() as CellScalar) ?? null
+    return withCanonicalNumbers(() => worksheet?.getRange(address).getValue() as CellScalar) ?? null
   } catch {
     return value
   }

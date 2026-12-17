@@ -16,6 +16,7 @@ import '@selfoffice/ui/ribbon-edge-scroll.css'
 import '@selfoffice/ui/markdown.css'
 import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
+import '@selfoffice/ui/ai-composer.css'
 import './styles.css'
 import { applyAiPanelPrefs, installScreenTips } from '@selfoffice/ui'
 

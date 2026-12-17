@@ -18,6 +18,7 @@ import '@selfoffice/ui/ribbon-collapse.css'
 import '@selfoffice/ui/ribbon-edge-scroll.css'
 import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
+import '@selfoffice/ui/ai-composer.css'
 import '@selfoffice/ui/image-dialogs.css'
 import './styles.css'
 
