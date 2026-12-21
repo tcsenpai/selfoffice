@@ -49,6 +49,7 @@
     "@selfoffice/i18n": "*",
     "@selfoffice/pptx-render": "*",
     "@selfoffice/agent-core": "*",
-    "@selfoffice/ai-provider": "*"
+    "@selfoffice/ai-provider": "*",
+    "katex": "^0.18.2"
   }
 }
