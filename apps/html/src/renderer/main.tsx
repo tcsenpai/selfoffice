@@ -20,6 +20,7 @@ import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
 import '@selfoffice/ui/ai-composer.css'
 import '@selfoffice/ui/image-dialogs.css'
+import 'katex/dist/katex.min.css'
 import './styles.css'
 
 installScreenTips()

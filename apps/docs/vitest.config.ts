@@ -57,6 +57,7 @@ export default defineConfig({
       '@selfoffice/ai-provider': local('../../packages/ai-provider/src/index.ts'),
       '@selfoffice/i18n': local('../../packages/i18n/src/index.ts'),
       '@selfoffice/ui/measurement': local('../../packages/ui/src/measurement.ts'),
+      '@selfoffice/ui/view-control': local('../../packages/ui/src/view-control.ts'),
       '@selfoffice/ui': local('../../packages/ui/src/index.ts'),
     },
   },

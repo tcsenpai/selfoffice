@@ -30,7 +30,7 @@ import type {
 import { isValidRenameName } from './rename-validation'
 import { PerFolderWatch } from './per-folder-watch'
 import { statPathEntries } from './recent-files'
-import { mkdirDirs } from '@selfoffice/electron-utils'
+import { mkdirDirs } from '@selfoffice/electron-utils/default-save-dir'
 import { OPENABLE_EXTENSIONS } from '@selfoffice/electron-utils/openable-files'
 
 /** files the home tree shows; mirrors the shell's open-dialog filter */
