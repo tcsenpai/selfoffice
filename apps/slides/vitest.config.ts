@@ -50,6 +50,10 @@ export default defineConfig({
         here,
         '../../packages/pptx-engine/src/chart-workbook.ts',
       ),
+      '@selfoffice/pptx-engine/chart-part': resolve(
+        here,
+        '../../packages/pptx-engine/src/chart-part.ts',
+      ),
       '@selfoffice/pptx-engine/chartex-build': resolve(
         here,
         '../../packages/pptx-engine/src/chartex-build.ts',

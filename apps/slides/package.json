@@ -18,6 +18,7 @@
     "dist:dir": "electron-vite build && electron-builder --dir"
   },
   "devDependencies": {
+    "@fluentui/svg-icons": "1.1.346",
     "@selfoffice/agent-core": "*",
     "@selfoffice/ai-provider": "*",
     "@selfoffice/ai-search": "*",

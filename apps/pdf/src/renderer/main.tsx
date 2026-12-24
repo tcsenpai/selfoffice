@@ -4,6 +4,7 @@ import App from './App'
 import { LocaleProvider } from './i18n/locale'
 import type { UiTheme } from '../shared/ipc'
 import '@selfoffice/ui/tokens.css'
+import '@selfoffice/ui/word-glyph.css'
 import '@selfoffice/ui/screentip.css'
 import '@selfoffice/ui/ai-model-picker.css'
 import '@selfoffice/ui/ai-queue-strip.css'
@@ -17,11 +18,13 @@ import '@selfoffice/ui/markdown.css'
 import 'katex/dist/katex.min.css'
 import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
+import '@selfoffice/ui/ai-panel-look.css'
 import '@selfoffice/ui/ai-composer.css'
 import './styles.css'
-import { applyAiPanelPrefs, installScreenTips } from '@selfoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
 
 installScreenTips()
+installDialogDrag()
 
 function applyTheme(theme: UiTheme): void {
   if (theme === 'system') document.documentElement.removeAttribute('data-theme')

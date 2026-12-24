@@ -7,6 +7,7 @@ import { setAuthorName } from './author-name'
 import { LocaleProvider, setModuleLang } from './i18n/locale'
 import type { DocTheme, UiTheme } from '../shared/ipc'
 import '@selfoffice/ui/tokens.css'
+import '@selfoffice/ui/word-glyph.css'
 import '@selfoffice/ui/screentip.css'
 import '@selfoffice/ui/ai-model-picker.css'
 import '@selfoffice/ui/ai-queue-strip.css'
@@ -22,14 +23,16 @@ import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
 import '@selfoffice/ui/image-viewer.css'
 import '@selfoffice/ui/genspark-panel.css'
+import '@selfoffice/ui/ai-panel-look.css'
 import '@selfoffice/ui/ai-composer.css'
 import './styles.css'
 import './fonts/fonts.css'
-import { applyAiPanelPrefs, installScreenTips } from '@selfoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
 import { connectAppWideMeasurementUnit } from './units'
 import { setAltChunkHtmlConverter } from '@selfoffice/docx-engine'
 
 installScreenTips()
+installDialogDrag()
 installKeyLayer()
 if (window.desktop?.convertAltChunkHtml) {
   setAltChunkHtmlConverter((html) => window.desktop.convertAltChunkHtml(html))

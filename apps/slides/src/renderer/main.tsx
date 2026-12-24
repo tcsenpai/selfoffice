@@ -21,14 +21,19 @@ import '@selfoffice/ui/markdown.css'
 import 'katex/dist/katex.min.css'
 import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
+import '@selfoffice/ui/ai-panel-look.css'
 import '@selfoffice/ui/ai-composer.css'
+import '@selfoffice/ui/word-glyph.css'
 import './styles.css'
-import { applyAiPanelPrefs, installScreenTips } from '@selfoffice/ui'
+import './chrome-ruler-status.css'
+import './ribbon-office.css'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
 import { connectMeasurementUnit } from './measurement-unit'
 
 installCanvasKerning()
 
 installScreenTips()
+installDialogDrag()
 
 // Canvas fillText never triggers @font-face downloads, so the bundled document fonts
 // (Carlito ↔ Calibri) must be loaded explicitly or Konva silently draws the fallback face.

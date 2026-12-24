@@ -1,8 +1,10 @@
 import ReactDOM from 'react-dom/client'
 import { htmlDir, htmlLang, type Lang } from '@selfoffice/i18n'
-import { applyAiPanelPrefs, installScreenTips } from '@selfoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
 
 import '@selfoffice/ui/tokens.css'
+// the drawn ribbon glyphs' colour classes (read the --wd-ico-* tokens above)
+import '@selfoffice/ui/word-glyph.css'
 import '@selfoffice/ui/screentip.css'
 import '@selfoffice/ui/ai-model-picker.css'
 import '@selfoffice/ui/ai-queue-strip.css'
@@ -16,6 +18,7 @@ import '@selfoffice/ui/markdown.css'
 import 'katex/dist/katex.min.css'
 import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
+import '@selfoffice/ui/ai-panel-look.css'
 import '@selfoffice/ui/ai-composer.css'
 import '@selfoffice/ui/image-viewer.css'
 import '@univerjs/preset-sheets-core/lib/index.css'
@@ -46,6 +49,7 @@ const root = document.getElementById('root')
 if (!root) throw new Error('Missing application root.')
 
 installScreenTips()
+installDialogDrag()
 installCanvasFontFallback()
 
 function applyTheme(theme: UiTheme): void {

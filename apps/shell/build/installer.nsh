@@ -80,9 +80,186 @@
   !insertmacro SelfOfficeKillHelper "xlsx-sidecar.exe"
   !insertmacro SelfOfficeKillHelper "win-ocr.exe"
   ${nsProcess::Unload}
+  !ifndef BUILD_UNINSTALLER
+    !insertmacro SelfOfficeBeginStagedUpdate
+  !endif
+!macroend
+
+; A silent update installs into a sibling folder and swaps it in with two
+; renames once complete. The template's own order removes the old version
+; first, so an update cut short left no app at all (selfoffice#3324).
+; The elevated instance of a per-machine install skips this hook and keeps the
+; template's order.
+!define SELFOFFICE_STAGING_SUFFIX ".update"
+!define SELFOFFICE_RETIRED_SUFFIX ".previous"
+
+!ifndef BUILD_UNINSTALLER
+Var selfofficeStagedFrom
+Var selfofficeOldUninstall
+Var selfofficeOldQuietUninstall
+Var selfofficeOldVersion
+Var selfofficeOldIcon
+Var selfofficeOldName
+!ifdef UNINSTALL_REGISTRY_KEY_2
+Var selfofficeOldUninstall2
+!endif
+!endif
+
+!macro SelfOfficeBeginStagedUpdate
+  ${if} $selfofficeStagedFrom == ""
+  ${andIf} ${isUpdated}
+  ${andIf} ${Silent}
+  ${andIf} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    RMDir /r "$INSTDIR${SELFOFFICE_STAGING_SUFFIX}"
+    RMDir /r "$INSTDIR${SELFOFFICE_RETIRED_SUFFIX}"
+    ClearErrors
+    CreateDirectory "$INSTDIR${SELFOFFICE_STAGING_SUFFIX}"
+    ${ifNot} ${Errors}
+    ${andIfNot} ${FileExists} "$INSTDIR${SELFOFFICE_RETIRED_SUFFIX}\*.*"
+      ReadRegStr $selfofficeOldUninstall SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString
+      ReadRegStr $selfofficeOldQuietUninstall SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" QuietUninstallString
+      ReadRegStr $selfofficeOldVersion SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayVersion
+      ReadRegStr $selfofficeOldIcon SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayIcon
+      ReadRegStr $selfofficeOldName SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayName
+      ; the template removes no old version when it finds no UninstallString
+      DeleteRegValue SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString
+      !ifdef UNINSTALL_REGISTRY_KEY_2
+        ReadRegStr $selfofficeOldUninstall2 SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY_2}" UninstallString
+        DeleteRegValue SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY_2}" UninstallString
+      !endif
+      StrCpy $selfofficeStagedFrom "$INSTDIR"
+      StrCpy $INSTDIR "$INSTDIR${SELFOFFICE_STAGING_SUFFIX}"
+    ${endIf}
+    ClearErrors
+  ${endIf}
+!macroend
+
+!macro customUnInstallCheck
+  ${if} $selfofficeStagedFrom != ""
+    ClearErrors
+    ${if} $selfofficeOldUninstall != ""
+      WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString "$selfofficeOldUninstall"
+    ${endIf}
+    !ifdef UNINSTALL_REGISTRY_KEY_2
+      ${if} $selfofficeOldUninstall2 != ""
+        WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY_2}" UninstallString "$selfofficeOldUninstall2"
+      ${endIf}
+    !endif
+  ${elseIfNot} ${Errors}
+  ${andIf} $R0 != 0
+    ; the template's own check, which defining this macro replaces
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
+    SetErrorLevel 2
+    Quit
+  ${endIf}
+!macroend
+
+; the template wrote these with the staging folder's path
+!macro SelfOfficePointRegistryAtInstallDir
+  StrCpy $INSTDIR "$selfofficeStagedFrom"
+  !insertmacro registryAddInstallInfo
+  !ifmacrodef registerFileAssociations
+    !insertmacro registerFileAssociations
+  !endif
+!macroend
+
+!macro SelfOfficeAbandonStagedUpdate
+  ${if} $selfofficeOldUninstall != ""
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" UninstallString "$selfofficeOldUninstall"
+  ${endIf}
+  ${if} $selfofficeOldQuietUninstall != ""
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" QuietUninstallString "$selfofficeOldQuietUninstall"
+  ${endIf}
+  ${if} $selfofficeOldVersion != ""
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayVersion "$selfofficeOldVersion"
+  ${endIf}
+  ${if} $selfofficeOldIcon != ""
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayIcon "$selfofficeOldIcon"
+  ${endIf}
+  ${if} $selfofficeOldName != ""
+    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" DisplayName "$selfofficeOldName"
+  ${endIf}
+  SetOutPath $TEMP
+  RMDir /r "$selfofficeStagedFrom${SELFOFFICE_STAGING_SUFFIX}"
+  SetErrorLevel 2
+!macroend
+
+!macro SelfOfficeFinishStagedUpdate
+  ${if} $selfofficeStagedFrom != ""
+    !insertmacro SelfOfficePointRegistryAtInstallDir
+    ; the installer's working directory is the staging folder; leave it or the rename fails
+    SetOutPath $TEMP
+    ${if} ${FileExists} "$selfofficeStagedFrom${SELFOFFICE_STAGING_SUFFIX}\${APP_EXECUTABLE_FILENAME}"
+    ${andIf} ${FileExists} "$selfofficeStagedFrom${SELFOFFICE_STAGING_SUFFIX}\resources\app.asar"
+      StrCpy $R1 0
+      selfofficeSwapRetry:
+        IntOp $R1 $R1 + 1
+        ClearErrors
+        Rename "$selfofficeStagedFrom" "$selfofficeStagedFrom${SELFOFFICE_RETIRED_SUFFIX}"
+        ${if} ${Errors}
+          ${if} $R1 < 5
+            Sleep 1000
+            Goto selfofficeSwapRetry
+          ${endIf}
+          ${if} ${isForceRun}
+            MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" IDRETRY selfofficeSwapRetry
+          ${endIf}
+          !insertmacro SelfOfficeAbandonStagedUpdate
+        ${else}
+          ClearErrors
+          Rename "$selfofficeStagedFrom${SELFOFFICE_STAGING_SUFFIX}" "$selfofficeStagedFrom"
+          ${if} ${Errors}
+            Rename "$selfofficeStagedFrom${SELFOFFICE_RETIRED_SUFFIX}" "$selfofficeStagedFrom"
+            !insertmacro SelfOfficeAbandonStagedUpdate
+          ${else}
+            RMDir /r "$selfofficeStagedFrom${SELFOFFICE_RETIRED_SUFFIX}"
+          ${endIf}
+        ${endIf}
+    ${else}
+      ${if} ${isForceRun}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(decompressionFailed)"
+      ${endIf}
+      !insertmacro SelfOfficeAbandonStagedUpdate
+    ${endIf}
+    ClearErrors
+    SetOutPath $INSTDIR
+    ; chosen by the template while $INSTDIR was the staging folder
+    ${if} ${FileExists} "$newStartMenuLink"
+      StrCpy $launchLink "$newStartMenuLink"
+    ${else}
+      StrCpy $launchLink "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    ${endIf}
+    StrCpy $selfofficeStagedFrom ""
+  ${endIf}
+!macroend
+
+; an update cut short between its two renames leaves the app under the retired name
+!macro customInit
+  ; a killed update can leave the staging folder recorded as the install location
+  Push $R0
+  StrLen $R0 "${SELFOFFICE_STAGING_SUFFIX}"
+  StrCpy $R0 "$INSTDIR" "" -$R0
+  ${if} $R0 == "${SELFOFFICE_STAGING_SUFFIX}"
+    StrLen $R0 "${SELFOFFICE_STAGING_SUFFIX}"
+    StrCpy $R0 "$INSTDIR" -$R0
+    ; a folder the user named that way has no install next to it
+    ${if} ${FileExists} "$R0\${APP_EXECUTABLE_FILENAME}"
+    ${orIf} ${FileExists} "$R0${SELFOFFICE_RETIRED_SUFFIX}\${APP_EXECUTABLE_FILENAME}"
+      StrCpy $INSTDIR "$R0"
+    ${endIf}
+  ${endIf}
+  Pop $R0
+  ${ifNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  ${andIf} ${FileExists} "$INSTDIR${SELFOFFICE_RETIRED_SUFFIX}\${APP_EXECUTABLE_FILENAME}"
+    RMDir "$INSTDIR"
+    Rename "$INSTDIR${SELFOFFICE_RETIRED_SUFFIX}" "$INSTDIR"
+    ClearErrors
+  ${endIf}
 !macroend
 
 !define SELFOFFICE_PATH_MAX 7900
+!define SELFOFFICE_CAPABILITIES "Software\${PRODUCT_NAME}\Capabilities"
+!define SELFOFFICE_FILE_EXTS "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts"
 
 ; Scope templates to our ProgIDs (electron-builder uses fileAssociations.name).
 ; A shared .ext\ShellNew would overwrite Office/WPS templates. OOXML files
@@ -100,12 +277,120 @@
   ${EndIf}
 !macroend
 
+; A choice made by browsing to the exe while our document types were missing is
+; stored as the type-less Applications\<exe> class, which shows the app icon for
+; every file type (selfoffice#3199). Dropping it lets Windows fall back to the
+; extension's default, which is our document type.
+!macro SelfOfficeDropGenericChoice USER_KEY EXT PROGID
+  ReadRegStr $R6 HKU "${USER_KEY}\${SELFOFFICE_FILE_EXTS}\${EXT}\UserChoiceLatest\ProgId" "ProgId"
+  ReadRegStr $R7 HKU "${USER_KEY}\${SELFOFFICE_FILE_EXTS}\${EXT}\UserChoice" "ProgId"
+  ; what this user falls back to (their own class default, else the machine's) must be ours
+  ReadRegStr $R5 HKU "${USER_KEY}\Software\Classes\${EXT}" ""
+  ${If} $R5 == ""
+    ReadRegStr $R5 HKLM "Software\Classes\${EXT}" ""
+  ${EndIf}
+  ${If} $R5 != "${PROGID}"
+    StrCpy $R6 "-"
+  ${EndIf}
+  ${If} $R6 == "Applications\${APP_EXECUTABLE_FILENAME}"
+    DeleteRegKey HKU "${USER_KEY}\${SELFOFFICE_FILE_EXTS}\${EXT}\UserChoiceLatest"
+    DeleteRegKey HKU "${USER_KEY}\${SELFOFFICE_FILE_EXTS}\${EXT}\UserChoice"
+  ${ElseIf} $R6 == ""
+  ${AndIf} $R7 == "Applications\${APP_EXECUTABLE_FILENAME}"
+    DeleteRegKey HKU "${USER_KEY}\${SELFOFFICE_FILE_EXTS}\${EXT}\UserChoice"
+  ${EndIf}
+!macroend
+
+; These types stay with the system's own editor or with Office: SelfOffice is
+; offered in Open with (class, icon and OpenWithProgids stay registered) but
+; gives back the default the stock association macro just took.
+!macro SelfOfficeOpenWithOnly EXT PROGID SYSTEM_CLASS
+  ReadRegStr $R5 SHELL_CONTEXT "Software\Classes\.${EXT}" ""
+  ${If} $R5 == "${PROGID}"
+    StrCpy $R6 ""
+    !if "${SYSTEM_CLASS}" != ""
+      EnumRegKey $R6 HKCR "${SYSTEM_CLASS}" 0
+    !endif
+    ${If} $R6 == ""
+      DeleteRegValue SHELL_CONTEXT "Software\Classes\.${EXT}" ""
+    ${Else}
+      WriteRegStr SHELL_CONTEXT "Software\Classes\.${EXT}" "" "${SYSTEM_CLASS}"
+    ${EndIf}
+  ${EndIf}
+  WriteRegStr SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}\FileAssociations" ".${EXT}" "${PROGID}"
+!macroend
+
+!macro SelfOfficeOpenWithOnlyTypes
+  !insertmacro SelfOfficeOpenWithOnly "txt" "Text Document" "txtfile"
+  !insertmacro SelfOfficeOpenWithOnly "json" "JSON Document" ""
+  !insertmacro SelfOfficeOpenWithOnly "doc" "Word 97-2003 Document" "Word.Document.8"
+  !insertmacro SelfOfficeOpenWithOnly "dot" "Word 97-2003 Template" "Word.Template.8"
+  !insertmacro SelfOfficeOpenWithOnly "ppt" "PowerPoint 97-2003 Presentation" "PowerPoint.Show.8"
+  !insertmacro SelfOfficeOpenWithOnly "vsdx" "Visio Drawing" "Visio.Drawing.15"
+  !insertmacro SelfOfficeOpenWithOnly "vsdm" "Visio Macro-Enabled Drawing" "Visio.DrawingMacroEnabled.15"
+!macroend
+
+; Lists SelfOffice under Settings > Default apps with each extension mapped to
+; its document type, for every extension whose default class opens this install.
+!macro SelfOfficeRegisterDefaultApp
+  DeleteRegKey SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}"
+  WriteRegStr SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}" "ApplicationName" "${PRODUCT_NAME}"
+  WriteRegStr SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}" "ApplicationDescription" "${PRODUCT_NAME}"
+  WriteRegStr SHELL_CONTEXT "Software\RegisteredApplications" "${PRODUCT_NAME}" "${SELFOFFICE_CAPABILITIES}"
+  ; before the walk below, which repairs choices only for the defaults we keep
+  !insertmacro SelfOfficeOpenWithOnlyTypes
+  StrCpy $R0 0
+  selfofficeClassLoop:
+    EnumRegKey $R1 SHELL_CONTEXT "Software\Classes" $R0
+    StrCmp $R1 "" selfofficeClassDone
+    IntOp $R0 $R0 + 1
+    StrCpy $R2 $R1 1
+    StrCmp $R2 "." 0 selfofficeClassLoop
+    ReadRegStr $R3 SHELL_CONTEXT "Software\Classes\$R1" ""
+    StrCmp $R3 "" selfofficeClassLoop
+    ReadRegStr $R4 SHELL_CONTEXT "Software\Classes\$R3\shell\open\command" ""
+    StrCmp $R4 '$INSTDIR\${APP_EXECUTABLE_FILENAME} "%1"' selfofficeClassOurs
+    StrCmp $R4 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"' 0 selfofficeClassLoop
+    selfofficeClassOurs:
+    WriteRegStr SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}\FileAssociations" "$R1" "$R3"
+    ; every signed-in user: an all-users install may be elevated as another account
+    StrCpy $R8 0
+    selfofficeUserLoop:
+      EnumRegKey $R9 HKU "" $R8
+      StrCmp $R9 "" selfofficeClassLoop
+      IntOp $R8 $R8 + 1
+      !insertmacro SelfOfficeDropGenericChoice "$R9" "$R1" "$R3"
+      Goto selfofficeUserLoop
+  selfofficeClassDone:
+!macroend
+
+; The stock uninstall deletes our classes but leaves each extension's default
+; naming them; under HKCU that dead name hides the machine's default (Office).
+!macro SelfOfficeUnregisterDefaultApp
+  StrCpy $R0 0
+  selfofficeReleaseLoop:
+    EnumRegValue $R1 SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}\FileAssociations" $R0
+    StrCmp $R1 "" selfofficeReleaseDone
+    IntOp $R0 $R0 + 1
+    ReadRegStr $R2 SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}\FileAssociations" "$R1"
+    ReadRegStr $R3 SHELL_CONTEXT "Software\Classes\$R1" ""
+    StrCmp $R3 $R2 0 selfofficeReleaseLoop
+    DeleteRegValue SHELL_CONTEXT "Software\Classes\$R1" ""
+    Goto selfofficeReleaseLoop
+  selfofficeReleaseDone:
+  DeleteRegValue SHELL_CONTEXT "Software\RegisteredApplications" "${PRODUCT_NAME}"
+  DeleteRegKey SHELL_CONTEXT "${SELFOFFICE_CAPABILITIES}"
+  DeleteRegKey /ifempty SHELL_CONTEXT "Software\${PRODUCT_NAME}"
+!macroend
+
 !macro customInstall
+  !insertmacro SelfOfficeFinishStagedUpdate
   Push "$INSTDIR\resources\cli"
   Call SelfOfficeAddToUserPath
   !insertmacro SelfOfficeRegisterShellNew "docx" "Word Document"
   !insertmacro SelfOfficeRegisterShellNew "xlsx" "Excel Workbook"
   !insertmacro SelfOfficeRegisterShellNew "pptx" "PowerPoint Presentation"
+  !insertmacro SelfOfficeRegisterDefaultApp
   !insertmacro UPDATEFILEASSOC
 !macroend
 
@@ -117,6 +402,10 @@
   !insertmacro SelfOfficeUnregisterShellNew "xlsx" "Excel Workbook"
   !insertmacro SelfOfficeUnregisterShellNew "pptx" "PowerPoint Presentation"
   Pop $0
+  ; an update registers these again; a failed one must leave the old app's intact
+  ${IfNot} ${isUpdated}
+    !insertmacro SelfOfficeUnregisterDefaultApp
+  ${EndIf}
   !insertmacro UPDATEFILEASSOC
 !macroend
 
