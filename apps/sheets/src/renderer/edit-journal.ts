@@ -23,6 +23,7 @@ import { fillDisplayColor, resolveStyleColor } from '@selfoffice/xlsx-gateway/do
 import { splitSheetRef } from '@selfoffice/xlsx-gateway/domain/chart-visual'
 import { CHART_CATEGORY_WIRE_MAX, CHART_TEXT_WIRE_MAX } from '../shared/desktop-api'
 import type { PageMarginsSetting } from '@selfoffice/xlsx-gateway/shared/edit-schemas'
+import { MAX_GRID_COLUMNS, MAX_GRID_ROWS } from '@selfoffice/xlsx-gateway/shared/grid-bounds'
 import { ADDABLE_SHAPE_TYPES } from '@selfoffice/xlsx-gateway/shared/shape-types'
 import { INDENT_STEP_PX } from './selection-format'
 import { mapAreasToScreen, mapTitleRowsToScreen } from './print-settings'
@@ -1677,9 +1678,10 @@ function shiftSeriesRef(ref: string, sheetName: string, shift: RowColumnShift): 
     start = start >= index + count ? start - count : start >= index ? index : start
     end = end >= index + count ? end - count : end >= index ? index - 1 : end
   } else if (end >= index) {
-    // An insert above shifts the range, an insert inside extends it.
+    // An insert above shifts the range, an insert inside extends it, but not
+    // past the end of the sheet.
     if (start >= index) start += count
-    end += count
+    end = Math.min(end + count, (shift.axis === 'row' ? MAX_GRID_ROWS : MAX_GRID_COLUMNS) - 1)
   }
   const moved =
     shift.axis === 'row'
@@ -2044,8 +2046,8 @@ function withFittedRowHeights(
   })
 }
 
-/// The save request refuses more structural operations than this.
-export const MAX_SAVE_STRUCTURAL_OPS = 1_000
+/// Each row size is a pass over the whole sheet for the gateway.
+const MAX_SAVE_FITTED_SIZES = 1_000
 
 export function toSaveStructuralOps(
   journal: EditJournal,
@@ -2069,7 +2071,8 @@ export function toSaveStructuralOps(
   const fitted = build(true)
   // Many differently fitted rows must not cost the save: they fall back to
   // plain auto rows, which reopen at the default height.
-  return fitted.length > MAX_SAVE_STRUCTURAL_OPS ? build(false) : fitted
+  const heights = fitted.filter((op) => op.kind === 'set-row-size' && op.fitted).length
+  return heights > MAX_SAVE_FITTED_SIZES ? build(false) : fitted
 }
 
 export interface BulkConstantFillRecord {

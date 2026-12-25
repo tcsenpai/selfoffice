@@ -532,6 +532,7 @@ import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
+import { installFormulaKeepOnFormat } from './formula-keep-on-format'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installDayFirstDateEntry } from './date-entry-runtime'
 import { onNumberSeparatorsChange } from './number-separators'
@@ -540,6 +541,7 @@ import { installLeadingSignFormula } from './leading-sign-formula-runtime'
 import { installGraphemeDelete } from './delete-grapheme'
 import { repaintCellText } from './display-repaint'
 import { installNumberFormatFix } from './numfmt-fix'
+import { installDateFunctions } from './date-functions'
 import { installIfsEmptySetFix } from './ifs-empty-set'
 import { installExcel365Aggregators } from './excel-365-aggregators'
 import { installExcel365Functions } from './excel-365-functions'
@@ -571,7 +573,12 @@ import {
 } from './csv-export'
 import { effectivePageBreaks, installPageBreakPreview } from './page-break-preview'
 import { mapProtectedRanges } from './protected-ranges'
-import { handleSave as handleSaveImpl, type SaveContext, type SaveOutcome } from './save-actions'
+import {
+  handleSave as handleSaveImpl,
+  stripIpcErrorWrapper,
+  type SaveContext,
+  type SaveOutcome,
+} from './save-actions'
 import {
   applyChartEdit as applyChartEditImpl,
   applyShapeEdit as applyShapeEditImpl,
@@ -2785,6 +2792,8 @@ export function App({
     const lookupVectorDisposable = installLookupArrayVectorFix(runtime)
     // MINIFS/MAXIFS over zero matching cells return 0, not blank.
     const ifsEmptySetDisposable = installIfsEmptySetFix(runtime)
+    // TODAY is the local date, and EDATE stays within the month.
+    const dateFunctionsDisposable = installDateFunctions(runtime)
     // GROUPBY/PIVOTBY with Excel's bare-function argument shape.
     const excel365AggregatorsDisposable = installExcel365Aggregators(runtime)
     const excel365Disposable = installExcel365Functions(runtime)
@@ -2878,6 +2887,8 @@ export function App({
     // Empty-value formula results (IFERROR/IF/CHOOSE over blank refs)
     // display as 0 like Excel.
     const nullResultDisposable = installFormulaNullResultFix(runtime)
+    // Indenting a formula cell, or loading a formatted one again, keeps the formula.
+    const formulaKeepDisposable = installFormulaKeepOnFormat(runtime)
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
@@ -4508,6 +4519,7 @@ export function App({
       rateFallbackDisposable.dispose()
       lookupVectorDisposable.dispose()
       ifsEmptySetDisposable.dispose()
+      dateFunctionsDisposable.dispose()
       excel365AggregatorsDisposable.dispose()
       excel365Disposable.dispose()
       localeCoercionDisposable.dispose()
@@ -4534,6 +4546,7 @@ export function App({
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
       nullResultDisposable.dispose()
+      formulaKeepDisposable.dispose()
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()
@@ -6362,7 +6375,10 @@ export function App({
               password,
             )
           } catch (error: unknown) {
-            passwordError = error instanceof Error ? error.message : t('appOpenFailed')
+            const message = stripIpcErrorWrapper(error instanceof Error ? error.message : '')
+            passwordError = message.includes('password is incorrect')
+              ? t('appProtectionWrongPassword')
+              : message || t('appOpenFailed')
           }
         }
         selected = decryptedWorkbook
@@ -6428,7 +6444,8 @@ export function App({
           newPassword,
         )
         const file: WorkbookFile = { ...current.file, ...result }
-        lazyWorkbookRef.current = { ...current, file }
+        // not in a new state object: that would end a load that is still running
+        current.file = file
         setWorkbookFile(file)
         setMessage(t('appWorkbookPasswordChanged'))
         return null
@@ -6458,18 +6475,18 @@ export function App({
       window.desktopApi?.reportCloseSaveResult?.(false)
       return
     }
-    const state = lazyWorkbookRef.current
-    if (!state || journalSize(state.editJournal) === 0) {
-      window.desktopApi?.reportCloseSaveResult?.(true)
-      return
+    // An AutoSave leaves the journal of a new workbook empty, but the work is
+    // only saved once Save As has given it a file.
+    const hasUnsavedWork = () => {
+      const state = lazyWorkbookRef.current
+      return (
+        state !== null && (journalSize(state.editJournal) > 0 || state.file.unsavedNew === true)
+      )
     }
-    await handleSave('save')
-    // handleSave swallows errors into the status bar; a drained journal
+    if (hasUnsavedWork()) await handleSave('save')
+    // handleSave swallows errors into the status bar; nothing left to save
     // (fresh state after openLazyWorkbook) is the success signal.
-    const after = lazyWorkbookRef.current
-    window.desktopApi?.reportCloseSaveResult?.(
-      after === null || journalSize(after.editJournal) === 0,
-    )
+    window.desktopApi?.reportCloseSaveResult?.(!hasUnsavedWork())
   }
   function sortColumnOptions(): { label: string; colIndex: number }[] {
     const range = univerRef.current?.univerAPI.getActiveWorkbook()?.getActiveRange()

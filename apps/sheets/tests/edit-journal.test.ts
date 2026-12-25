@@ -802,7 +802,42 @@ describe('recordStructuralOp', () => {
     ])
   })
 
-  it('leaves fitted rows as plain auto rows when they would overflow the save cap', () => {
+  it('saves the fitted height of a row next to many deleted blocks of rows', () => {
+    const journal = createEditJournal()
+    for (let index = 5_999; index > 1; index -= 2) {
+      recordStructuralOp(journal, 'sheet-1', { kind: 'remove-rows', index, count: 1 })
+    }
+    recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: 4, end: 4, size: null })
+    const ops = toSaveStructuralOps(journal, () => 20.25)
+    expect(ops).toHaveLength(3_000)
+    expect(ops.at(-1)).toEqual({
+      sheetId: 'sheet-1',
+      kind: 'set-row-size',
+      start: 4,
+      end: 4,
+      size: 20.25,
+      fitted: true,
+    })
+  })
+
+  it('saves the fitted height of a row next to many heights that the user set', () => {
+    const journal = createEditJournal()
+    for (let row = 0; row < 1_100; row += 1) {
+      const size = 20 + (row % 2)
+      recordStructuralOp(journal, 'sheet-1', { kind: 'set-row-size', start: row, end: row, size })
+    }
+    recordStructuralOp(journal, 'sheet-1', {
+      kind: 'set-row-size',
+      start: 2_000,
+      end: 2_000,
+      size: null,
+    })
+    const ops = toSaveStructuralOps(journal, () => 20.25)
+    expect(ops).toHaveLength(1_101)
+    expect(ops.at(-1)).toMatchObject({ start: 2_000, size: 20.25, fitted: true })
+  })
+
+  it('leaves fitted rows as plain auto rows when there are too many heights', () => {
     const journal = createEditJournal()
     recordStructuralOp(journal, 'sheet-1', {
       kind: 'set-row-size',
@@ -1286,6 +1321,15 @@ describe('recordStructuralOp visual shifting', () => {
     expect(journal.visualAdds[0]?.anchor.fromColumn).toBe(2)
     expect(journal.visualAdds[0]?.chart?.series[0]?.valuesRef).toBe("'Data'!$D$3:$D$4")
     expect(toSaveChartEdits(journal)[0]?.series?.[0]?.valuesRef).toBe("'Data'!$D$2:$D$9")
+  })
+
+  it('leaves the end of a series for a whole column on the last row', () => {
+    const journal = createEditJournal()
+    recordChartEdit(journal, 'xl/charts/chart1.xml', {
+      series: [{ index: 0, values: [1], valuesRef: "'Data'!$B$2:$B$1048576" }],
+    })
+    recordStructuralOp(journal, 'sheet-1', { kind: 'insert-rows', index: 1, count: 2 }, 'Data')
+    expect(toSaveChartEdits(journal)[0]?.series?.[0]?.valuesRef).toBe("'Data'!$B$4:$B$1048576")
   })
 })
 
