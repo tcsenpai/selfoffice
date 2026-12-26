@@ -20,8 +20,10 @@ import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
 import '@selfoffice/ui/ai-panel-look.css'
 import '@selfoffice/ui/ai-composer.css'
+import '@selfoffice/ui/ai-ask-popover.css'
 import '@selfoffice/ui/image-viewer.css'
 import '@univerjs/preset-sheets-core/lib/index.css'
+import '@selfoffice/ui/dialog-base.css'
 
 import { App } from './App'
 import {
@@ -35,6 +37,16 @@ import { separatorsForLocale, setNumberSeparators } from './number-separators'
 import { setRegionalFormat } from './regional-format'
 import type { DocTheme, UiTheme } from '../shared/desktop-api'
 import './styles.css'
+import '@selfoffice/ui/dialog.css'
+import './dialogs.css'
+import './dialogs-format.css'
+import './dialogs-page.css'
+import './dialogs-data.css'
+import './dialogs-insert.css'
+import './dialogs-tools.css'
+import './dialogs-objects.css'
+import './dialogs-engine.css'
+import { installEngineDialogs } from './engine-dialogs'
 
 if (import.meta.hot) {
   import.meta.hot.on('vite:beforeUpdate', ({ updates }) => {
@@ -50,6 +62,7 @@ if (!root) throw new Error('Missing application root.')
 
 installScreenTips()
 installDialogDrag()
+installEngineDialogs()
 installCanvasFontFallback()
 
 function applyTheme(theme: UiTheme): void {

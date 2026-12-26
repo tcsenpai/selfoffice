@@ -21,9 +21,13 @@ import '@selfoffice/ui/ai-panel-prefs.css'
 import '@selfoffice/ui/ai-scope-quote.css'
 import '@selfoffice/ui/ai-panel-look.css'
 import '@selfoffice/ui/ai-composer.css'
+import '@selfoffice/ui/ai-ask-popover.css'
 import '@selfoffice/ui/image-dialogs.css'
 import 'katex/dist/katex.min.css'
+import '@selfoffice/ui/dialog-base.css'
 import './styles.css'
+import '@selfoffice/ui/dialog.css'
+import './dialogs.css'
 
 installScreenTips()
 installDialogDrag()

@@ -5,7 +5,10 @@ import type { DocTheme, Theme, WhiteboardApi } from '../shared/api'
 import { App } from './App'
 import { LocaleProvider, applyDocumentLang, translateFor } from './i18n/locale'
 import '@selfoffice/ui/screentip.css'
+import '@selfoffice/ui/dropdown.css'
+import '@selfoffice/ui/dialog-base.css'
 import './styles.css'
+import '@selfoffice/ui/dialog.css'
 
 installScreenTips()
 installDialogDrag()
@@ -31,7 +34,13 @@ const api = window.whiteboard
 if (api) {
   void api
     .load()
-    .then(async (initial) => {
+    .then(async (loaded) => {
+      let initial = loaded
+      if (loaded.metafiles?.length) {
+        const { drawMetafiles } = await import('./import/metafile-pictures')
+        const drawn = await drawMetafiles(loaded.metafiles).catch(() => [])
+        initial = { ...loaded, ...(await api.drawnPictures(drawn).catch(() => ({}))) }
+      }
       if (api.ai) {
         await api.ai.getPanelPrefs().then(applyAiPanelPrefs, () => {})
         api.ai.onPanelPrefsChanged(applyAiPanelPrefs)

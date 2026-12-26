@@ -12,6 +12,7 @@ import '@selfoffice/ui/ai-skills.css'
 import 'katex/dist/katex.min.css'
 import './home.css'
 import './tabbar.css'
+import '@selfoffice/ui/dialog.css'
 import { installDialogDrag, installScreenTips } from '@selfoffice/ui'
 
 installScreenTips()
