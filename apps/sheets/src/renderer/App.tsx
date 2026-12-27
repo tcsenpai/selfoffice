@@ -550,9 +550,12 @@ import { NotePictureHoverCard, NotePicturesPane } from './NotePicturesPane'
 import { installNotePopupCard, type NotePopupCard } from './note-hover-card'
 import { collectNotePictures, type NotePicture, type PendingNotePicture } from './note-pictures'
 import { handleRemoveNotePicture } from './note-picture-actions'
+import { installFullCacheKeys } from './formula-cache-keys'
 import { installFormulaKeepOnFormat } from './formula-keep-on-format'
+import { installMovedFormulaValues } from './moved-formula-values'
 import { installFormulaNullResultFix } from './formula-null-result'
 import { installDayFirstDateEntry } from './date-entry-runtime'
+import { installNumberLiterals } from './number-literals'
 import { onNumberSeparatorsChange } from './number-separators'
 import { installNumberSeparators } from './number-separators-runtime'
 import { installLeadingSignFormula } from './leading-sign-formula-runtime'
@@ -2832,6 +2835,8 @@ export function App({
     // Backspace/Delete remove one character in connected scripts too (selfoffice#3166)
     const graphemeDeleteDisposable = installGraphemeDelete(runtime)
     const errorAlignDisposable = installErrorValueAlignment(runtime)
+    // Two formulas whose cache keys have the same hash aren't calculated as one.
+    const fullCacheKeysDisposable = installFullCacheKeys()
     // CELL("filename") resolves the session's on-disk path; converted
     // imports (needsSaveAs) count as never-saved, like Excel.
     const cellFilenameDisposable = installCellFilenameFunction(runtime, () => {
@@ -2840,6 +2845,8 @@ export function App({
       // converted temp copy the session streams from.
       return file && !file.needsSaveAs ? (file.csvPath ?? file.path ?? null) : null
     })
+    // 0.50 in a formula is a number, like 0.5.
+    const numberLiteralsDisposable = installNumberLiterals(runtime)
     // RATE converges near -100% via bisection instead of erroring.
     const rateFallbackDisposable = installRateFallback(runtime)
     // YEARFRAC basis 1 counts one whole year as 1, not 0.9986.
@@ -2956,6 +2963,8 @@ export function App({
     const nullResultDisposable = installFormulaNullResultFix(runtime)
     // Indenting a formula cell, or loading a formatted one again, keeps the formula.
     const formulaKeepDisposable = installFormulaKeepOnFormat(runtime)
+    // The formulas of a sheet keep their values while its rows or columns are moved.
+    const movedFormulaValuesDisposable = installMovedFormulaValues(runtime)
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
@@ -4642,7 +4651,9 @@ export function App({
       functionProbeDisposable.dispose()
       numberFormatFixDisposable.dispose()
       errorAlignDisposable.dispose()
+      fullCacheKeysDisposable.dispose()
       cellFilenameDisposable.dispose()
+      numberLiteralsDisposable.dispose()
       rateFallbackDisposable.dispose()
       yearfracDisposable.dispose()
       emptyMaxArgumentDisposable.dispose()
@@ -4682,6 +4693,7 @@ export function App({
       cfDisplayKeyDisposable.dispose()
       nullResultDisposable.dispose()
       formulaKeepDisposable.dispose()
+      movedFormulaValuesDisposable.dispose()
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()
