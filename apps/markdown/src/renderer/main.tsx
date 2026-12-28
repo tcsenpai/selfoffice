@@ -27,7 +27,12 @@ import './styles.css'
 import '@selfoffice/ui/dialog.css'
 import './dialogs.css'
 import './markdown-themes.css'
-import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
+import {
+  applyAiPanelPrefs,
+  registerAiPanelPrefsWriter,
+  installDialogDrag,
+  installScreenTips,
+} from '@selfoffice/ui'
 import { applyMarkdownTheme } from './user-theme'
 
 installScreenTips()
@@ -63,6 +68,9 @@ void (async () => {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.markdownApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+  registerAiPanelPrefsWriter(
+    (patch) => window.markdownApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
+  )
   createRoot(document.getElementById('root')!).render(
     <LocaleProvider initial={lang}>
       <App />

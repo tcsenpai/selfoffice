@@ -64,7 +64,7 @@ selfoffice skill install --dir ./skills --force   # copy the bundled skill into 
 selfoffice install-cli   # put selfoffice on the PATH
 selfoffice mcp --http 3000 [--host 127.0.0.1] [--token secret]   # Streamable HTTP for clients on other machines; omit --http for stdio
 selfoffice mcp --compact-schemas   # advertise ops/cells/data as plain arrays instead of the per-op schema (smaller tools/list; also SELFOFFICE_MCP_COMPACT_SCHEMAS=1)
-selfoffice mcp install all   # register the stdio server with every coding agent found (or one: claude-code, codex, cursor, gemini, copilot, opencode, windsurf, dsh)
+selfoffice mcp install all   # register the stdio server with every coding agent found (or one: claude-code, codex, cursor, gemini, copilot, opencode, windsurf, dsh, atomcode)
 selfoffice mcp list          # each agent's MCP config and whether selfoffice is registered; `mcp uninstall <agent>` removes the entry
 ```
 
@@ -142,8 +142,9 @@ runs `SelfOffice.exe` as Node on the bundled `selfoffice.cjs` with
 honoured), `~/.codex/config.toml` (`[mcp_servers.selfoffice]`; `CODEX_HOME`),
 `~/.cursor/mcp.json`, `~/.gemini/settings.json`, `~/.copilot/mcp-config.json`
 (Copilot CLI), `~/.config/opencode/opencode.json`,
-`~/.codeium/windsurf/mcp_config.json` and
-`~/.dsh/cordis.patch.yml` (DeepSeek Harness). Only the `selfoffice` key is touched; an
+`~/.codeium/windsurf/mcp_config.json`,
+`~/.dsh/cordis.patch.yml` (DeepSeek Harness) and `~/.atomcode/mcp.json`
+(AtomCode; `ATOMCODE_HOME`). Only the `selfoffice` key is touched; an
 entry of that name starting another program is reported as `occupied` and left
 alone unless `--force`, a file that cannot be parsed is reported as `manual`
 with the snippet to paste. `--dir` names the agent's config folder for one
