@@ -328,6 +328,9 @@ Var selfofficeOldUninstall2
   !insertmacro SelfOfficeOpenWithOnly "ppt" "PowerPoint 97-2003 Presentation" "PowerPoint.Show.8"
   !insertmacro SelfOfficeOpenWithOnly "vsdx" "Visio Drawing" "Visio.Drawing.15"
   !insertmacro SelfOfficeOpenWithOnly "vsdm" "Visio Macro-Enabled Drawing" "Visio.DrawingMacroEnabled.15"
+  !insertmacro SelfOfficeOpenWithOnly "xmind" "XMind Mind Map" ""
+  !insertmacro SelfOfficeOpenWithOnly "mm" "FreeMind Mind Map" ""
+  !insertmacro SelfOfficeOpenWithOnly "opml" "OPML Outline" ""
 !macroend
 
 ; Lists SelfOffice under Settings > Default apps with each extension mapped to

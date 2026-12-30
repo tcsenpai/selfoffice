@@ -11,6 +11,7 @@ import '@selfoffice/ui/ai-queue-strip.css'
 import '@selfoffice/ui/ai-usage.css'
 import '@selfoffice/ui/ai-skills.css'
 import '@selfoffice/ui/dropdown.css'
+import '@selfoffice/ui/ribbon-menu.css'
 import '@selfoffice/ui/find-panel.css'
 import '@selfoffice/ui/ribbon-collapse.css'
 import '@selfoffice/ui/ribbon-edge-scroll.css'
@@ -27,12 +28,7 @@ import './styles.css'
 import '@selfoffice/ui/dialog.css'
 import './dialogs.css'
 import './markdown-themes.css'
-import {
-  applyAiPanelPrefs,
-  registerAiPanelPrefsWriter,
-  installDialogDrag,
-  installScreenTips,
-} from '@selfoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
 import { applyMarkdownTheme } from './user-theme'
 
 installScreenTips()
@@ -68,9 +64,6 @@ void (async () => {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.markdownApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
-  registerAiPanelPrefsWriter(
-    (patch) => window.markdownApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
-  )
   createRoot(document.getElementById('root')!).render(
     <LocaleProvider initial={lang}>
       <App />

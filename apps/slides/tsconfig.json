@@ -18,6 +18,7 @@
         "../../packages/pptx-engine/src/background-promote.ts"
       ],
       "@selfoffice/pptx-engine/chart-subkind": ["../../packages/pptx-engine/src/chart-subkind.ts"],
+      "@selfoffice/pptx-engine/narration-text": ["../../packages/pptx-engine/src/narration-text.ts"],
       "@selfoffice/pptx-ops": ["../../packages/pptx-ops/src/index.ts"],
       "@selfoffice/pptx-ops/op-docs": ["../../packages/pptx-ops/src/op-docs.ts"],
       "@selfoffice/pptx-ops/font-size": ["../../packages/pptx-ops/src/font-size.ts"],
@@ -35,6 +36,15 @@
       ],
       "@selfoffice/pipelines/slides/deck-style": [
         "../../packages/pipelines/src/slides/deck-style.ts"
+      ],
+      "@selfoffice/pipelines/slides/narration-prompts": [
+        "../../packages/pipelines/src/slides/narration-prompts.ts"
+      ],
+      "@selfoffice/pipelines/slides/film-prompts": [
+        "../../packages/pipelines/src/slides/film-prompts.ts"
+      ],
+      "@selfoffice/pipelines/slides/video-questions": [
+        "../../packages/pipelines/src/slides/video-questions.ts"
       ],
       "@selfoffice/pipelines/slides/outline": ["../../packages/pipelines/src/slides/outline.ts"],
       "@selfoffice/pipelines/slides/font-resolve": [

@@ -4,12 +4,7 @@ import App from './App'
 import { PresentView } from './PresentView'
 import { LocaleProvider } from './i18n/locale'
 import type { UiTheme } from '../shared/ipc'
-import {
-  applyAiPanelPrefs,
-  registerAiPanelPrefsWriter,
-  installDialogDrag,
-  installScreenTips,
-} from '@selfoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
 import '@selfoffice/ui/tokens.css'
 import '@selfoffice/ui/word-glyph.css'
 import '@selfoffice/ui/screentip.css'
@@ -18,6 +13,7 @@ import '@selfoffice/ui/ai-queue-strip.css'
 import '@selfoffice/ui/ai-usage.css'
 import '@selfoffice/ui/ai-skills.css'
 import '@selfoffice/ui/dropdown.css'
+import '@selfoffice/ui/ribbon-menu.css'
 import '@selfoffice/ui/find-panel.css'
 import '@selfoffice/ui/color-picker.css'
 import '@selfoffice/ui/ribbon-collapse.css'
@@ -56,9 +52,6 @@ void (async () => {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.htmlApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
-  registerAiPanelPrefsWriter(
-    (patch) => window.htmlApi?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
-  )
   // a present tab/window (opened by Present → New tab) renders only its owner's preview
   const params = new URLSearchParams(location.search)
   const present = params.has('present')

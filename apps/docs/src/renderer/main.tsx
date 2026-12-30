@@ -16,6 +16,7 @@ import '@selfoffice/ui/ai-usage.css'
 import '@selfoffice/ui/ai-skills.css'
 import '@selfoffice/ui/color-picker.css'
 import '@selfoffice/ui/dropdown.css'
+import '@selfoffice/ui/ribbon-menu.css'
 import '@selfoffice/ui/ribbon-collapse.css'
 import '@selfoffice/ui/ribbon-edge-scroll.css'
 import '@selfoffice/ui/markdown.css'
@@ -36,12 +37,7 @@ import './dialogs-page.css'
 import './dialogs-insert.css'
 import './dialogs-review.css'
 import './fonts/fonts.css'
-import {
-  applyAiPanelPrefs,
-  registerAiPanelPrefsWriter,
-  installDialogDrag,
-  installScreenTips,
-} from '@selfoffice/ui'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@selfoffice/ui'
 import { connectAppWideMeasurementUnit } from './units'
 import { setAltChunkHtmlConverter } from '@selfoffice/docx-engine'
 
@@ -103,9 +99,6 @@ async function bootstrap(): Promise<void> {
     .then(applyAiPanelPrefs)
     .catch(() => {})
   window.desktop?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
-  registerAiPanelPrefsWriter(
-    (patch) => window.desktop?.setAiPanelPrefs?.(patch) ?? Promise.resolve(),
-  )
   await window.desktop
     ?.getAuthorName?.()
     .then(setAuthorName)

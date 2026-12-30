@@ -77,6 +77,7 @@ vi.mock('@selfoffice/electron-utils', () => ({
   contextMenuLabels: vi.fn(() => ({})),
   installContextMenu: vi.fn(),
   installNavigationGuard: vi.fn(),
+  paintThemeSurfaceWhileLoading: vi.fn(),
   rendererUrl: vi.fn(() => 'selfoffice-app://markdown/index.html'),
   safeExternalUrl: vi.fn(() => null),
   showOpenDialogWithMemory: vi.fn(),

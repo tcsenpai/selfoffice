@@ -81,6 +81,7 @@ vi.mock('@selfoffice/electron-utils', async () => {
     atomicWriteFile,
     recoveryCopyDiskNewer: (copy: number, original: number) => original >= copy,
     rendererUrl: () => 'app://whiteboard/',
+    paintThemeSurfaceWhileLoading: () => {},
   }
 })
 

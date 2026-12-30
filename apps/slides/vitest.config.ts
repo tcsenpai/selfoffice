@@ -58,6 +58,10 @@ export default defineConfig({
         here,
         '../../packages/pptx-engine/src/chartex-build.ts',
       ),
+      '@selfoffice/pptx-engine/narration-text': resolve(
+        here,
+        '../../packages/pptx-engine/src/narration-text.ts',
+      ),
       '@selfoffice/pptx-engine': resolve(here, '../../packages/pptx-engine/src/index.ts'),
       '@selfoffice/pptx-ops/op-docs': resolve(here, '../../packages/pptx-ops/src/op-docs.ts'),
       '@selfoffice/pptx-ops/font-size': resolve(here, '../../packages/pptx-ops/src/font-size.ts'),
@@ -86,6 +90,18 @@ export default defineConfig({
       '@selfoffice/pipelines/slides/deck-style': resolve(
         here,
         '../../packages/pipelines/src/slides/deck-style.ts',
+      ),
+      '@selfoffice/pipelines/slides/narration-prompts': resolve(
+        here,
+        '../../packages/pipelines/src/slides/narration-prompts.ts',
+      ),
+      '@selfoffice/pipelines/slides/film-prompts': resolve(
+        here,
+        '../../packages/pipelines/src/slides/film-prompts.ts',
+      ),
+      '@selfoffice/pipelines/slides/video-questions': resolve(
+        here,
+        '../../packages/pipelines/src/slides/video-questions.ts',
       ),
       '@selfoffice/pipelines/slides/font-resolve': resolve(
         here,
