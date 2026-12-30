@@ -206,13 +206,8 @@ import { cfRuleUnsaveableReason, iconSetSaveable } from '@selfoffice/xlsx-gatewa
 import type { SheetRedactionState } from '@selfoffice/xlsx-gateway/gateway/xlsx-redaction'
 import { statesOnScreen } from './redact-marks-shift'
 import { installLazyFindBridge } from './lazy-find'
-import { fullLoadInFlight, startFullLoad, startProgressiveFullLoad } from './full-load'
-import {
-  autoFullLoadsAtOpen,
-  opensInFormulaMode,
-  progressiveFullLoadMode,
-  workbookCellCounts,
-} from './load-budget'
+import { createProgressiveLoadScheduler, fullLoadInFlight, startFullLoad } from './full-load'
+import { autoFullLoadsAtOpen, opensInFormulaMode, workbookCellCounts } from './load-budget'
 import { installReplaceAutoSearch } from './replace-autosearch'
 import { FindReplacePanel } from './FindReplacePanel'
 import { SpellingDialog } from './SpellingDialog'
@@ -577,6 +572,7 @@ import { installExcel365Functions } from './excel-365-functions'
 import { installEmptyMaxArgumentFix } from './empty-max-argument'
 import { installFailedFormulaFix } from './failed-formula'
 import { installFormulaLocaleCoercion } from './formula-locale-coercion'
+import { installBondFix } from './bond-functions'
 import { installCouponFix } from './coupon-functions'
 import { installCriteriaCompareCacheFix } from './criteria-compare-cache'
 import { installRangeAggregateCache } from './range-aggregate-cache'
@@ -2902,6 +2898,8 @@ export function App({
     const runningTotalsDisposable = installRunningTotals(runtime)
     // TODAY is the local date, and EDATE stays within the month.
     const dateFunctionsDisposable = installDateFunctions(runtime)
+    // PRICE and YIELD use the coupon dates of COUPPCD.
+    const bondDisposable = installBondFix(runtime)
     // The coupons of a bond that matures on 29 February aren't on 1 March.
     const couponDisposable = installCouponFix(runtime)
     // OFFSET(A1,0,0,2.5,1) has two rows.
@@ -4712,6 +4710,7 @@ export function App({
       runningTotalsDisposable.dispose()
       emptyArgumentDisposable.dispose()
       dateFunctionsDisposable.dispose()
+      bondDisposable.dispose()
       couponDisposable.dispose()
       offsetDisposable.dispose()
       failedFormulaDisposable.dispose()
@@ -6046,6 +6045,7 @@ export function App({
     runtime: UniverRuntime,
     state: LazyWorkbookState,
     sheetId: string,
+    onClosureActive?: () => void,
   ): void {
     const current = () =>
       lazyWorkbookRef.current === state &&
@@ -6057,7 +6057,9 @@ export function App({
       if (formulaClosureStatus(state, sheetId) === 'unavailable') {
         queueFormulaRecalc(runtime, lazyWorkbookRef, setMessage)
       } else {
-        void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage)
+        void activateFormulaClosure(runtime, lazyWorkbookRef, setMessage).then(() => {
+          if (current() && formulaClosureStatus(state, sheetId) === 'active') onClosureActive?.()
+        })
       }
     }, 1500)
   }
@@ -6087,23 +6089,6 @@ export function App({
       selected.fullCalcOnLoad === true &&
       !recalcOverBudgetAtOpen(selected.fileBytes, cellCounts.gridCells)
     let initialViewportReady = false
-    function scheduleProgressiveFullLoad(): void {
-      if (
-        !initialViewportReady ||
-        !progressiveFullLoadMode(state.file.sheets, state.file.fullCalcOnLoad === true)
-      )
-        return
-      const load = (): void => {
-        const runtime = univerRef.current
-        if (!runtime || lazyWorkbookRef.current !== state || state.flags.preloadComplete) return
-        if (isCellEditing()) {
-          setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
-          return
-        }
-        void startProgressiveFullLoad(runtime, lazyWorkbookRef, state, setMessage)
-      }
-      setTimeout(load, AUTO_FULL_LOAD_DELAY_MS)
-    }
     setWorkbookFile(selected)
     aiAskDraftRef.current = ''
     // Calculation mode is workbook state: the next file starts automatic,
@@ -6188,7 +6173,7 @@ export function App({
                   ? { ...file, sheets: state.file.sheets }
                   : file,
               )
-              scheduleProgressiveFullLoad()
+              if (initialViewportReady) scheduleProgressiveFullLoad()
               const runtime = univerRef.current
               if (initialViewportReady && recalcFitsBudget && runtime) {
                 queueFormulaRecalc(runtime, lazyWorkbookRef, setMessage)
@@ -6234,6 +6219,13 @@ export function App({
         lastRunAt: 0,
       },
     }
+    const scheduleProgressiveFullLoad = createProgressiveLoadScheduler(
+      univerRef,
+      lazyWorkbookRef,
+      state,
+      setMessage,
+      isCellEditing,
+    )
     // Column outline levels arrive with the sheet metadata; seed them now.
     for (const sheet of selected.sheets) {
       for (const columnWidth of sheet.columnWidths) {
@@ -6514,7 +6506,12 @@ export function App({
           if (progressive) {
             initialViewportReady = true
             scheduleProgressiveFullLoad()
-            loadProgressiveSheetIndexes(runtime, state, worksheet.getSheetId())
+            loadProgressiveSheetIndexes(
+              runtime,
+              state,
+              worksheet.getSheetId(),
+              scheduleProgressiveFullLoad,
+            )
           }
         }
         void initialRange.then(afterViewport, (error: unknown) => {

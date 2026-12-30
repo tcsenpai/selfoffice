@@ -194,6 +194,7 @@ import {
   mathTokens,
   onOffOf,
   plainText,
+  previewText,
   stripHash,
   type RelInfo,
 } from './parse-xml-text'
@@ -1395,11 +1396,12 @@ async function buildBlockOf(
     // No usable paragraph found → passthrough; keep the text visible at least.
     // A content-less sdt (w:sdtPr only, or empty sdtContent) renders as nothing
     // in Word, so it must not produce a visible placeholder chip.
-    const sdtPreview = plainText(xml)
-    if (!sdtPreview.trim() && !xml.includes('<w:drawing') && !/<w:pict[\s>]/.test(xml)) {
+    // the emptiness check stays on plainText: a lone tab or break with no
+    // real text would otherwise flip this from invisible to a visible chip
+    if (!plainText(xml).trim() && !xml.includes('<w:drawing') && !/<w:pict[\s>]/.test(xml)) {
       return { ...base, type: 'passthrough', label: 'Content control', invisibleMarker: true }
     }
-    return { ...base, type: 'passthrough', label: 'Content control', previewText: sdtPreview }
+    return { ...base, type: 'passthrough', label: 'Content control', previewText: previewText(xml) }
   }
   if (INVISIBLE_BODY_MARKERS.has(el.name)) {
     return { ...base, type: 'passthrough', label: el.name, invisibleMarker: true }
@@ -1526,7 +1528,7 @@ async function buildBlockOf(
       ...base,
       type: 'passthrough',
       label: fieldLabel(xml),
-      previewText: plainText(xml),
+      previewText: previewText(xml),
       fieldDisplay,
       ...(pStyle ? { styleId: pStyle } : {}),
     }
@@ -1554,7 +1556,7 @@ async function buildBlockOf(
         ...base,
         type: 'passthrough',
         label: 'Embedded object',
-        previewText: plainText(detect),
+        previewText: previewText(detect),
         ...(await oleDisplay(detect, ctx)),
       }
     }
@@ -1573,7 +1575,7 @@ async function buildBlockOf(
       ...base,
       type: 'passthrough',
       label: 'TOC entry',
-      previewText: plainText(xml),
+      previewText: previewText(xml),
       fieldDisplay: fieldDisplayOf(xml, ctx.styles, ctx.resolver),
       styleId: tocStyleId,
     }
@@ -1585,7 +1587,7 @@ async function buildBlockOf(
       ...base,
       type: 'passthrough',
       label: 'Index entry',
-      previewText: plainText(xml),
+      previewText: previewText(xml),
       fieldDisplay: fieldDisplayOf(xml, ctx.styles, ctx.resolver, true),
       styleId: tocStyleId,
     }
@@ -1607,7 +1609,7 @@ async function buildBlockOf(
       ...base,
       type: 'passthrough',
       label: 'Revised paragraph',
-      previewText: plainText(detect),
+      previewText: previewText(detect),
     }
   }
   // display equations (oMathPara / math-only paragraphs) stay protected as a
@@ -1773,17 +1775,68 @@ async function buildBlockOf(
         await resolveBlipMedia(detect, ctx)
         return buildTextParagraph(base, xml, ctx, true, el.start)
       }
-      const rId = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(detect)?.[1]
+      // PDF-to-DOCX conversions put a whole page's table-grid VML pictures in
+      // one paragraph. The first drives this image block and the rest ride as
+      // display-only overlays sharing its original XML on save (#3495).
+      const picts = [...detect.matchAll(/<w:pict\b[^>]*>[\s\S]*?<\/w:pict>/g)]
+        .map((m) => m[0])
+        .filter((pict) => VML_PICT_RID_RE.test(pict))
+      const rId = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(picts[0] ?? detect)?.[1]
       const image = rId
         ? await mediaDataUrl(ctx.zip, ctx.rels, rId, ctx.sourcePath ?? 'word/document.xml')
         : null
       if (image) {
+        const meta = vmlImageMeta(detect, picts[0])
+        const extras: NonNullable<Block['vmlExtraPictures']> = []
+        for (const pict of picts.slice(1)) {
+          if (!meta.imageWrap) break
+          const extraRid = /<v:imagedata[^>]*r:id="([^"]+)"/.exec(pict)?.[1]
+          if (!extraRid) continue
+          const {
+            imageWidthPx,
+            imageHeightPx,
+            imageOffsetXEmu,
+            imageOffsetYEmu,
+            imageRelH,
+            imageRelV,
+            imageWrap,
+          } = vmlImageMeta(pict)
+          if (
+            !imageWidthPx ||
+            !imageHeightPx ||
+            imageOffsetXEmu == null ||
+            imageOffsetYEmu == null ||
+            (imageRelH !== 'page' && imageRelH !== 'margin') ||
+            (imageRelV !== 'page' && imageRelV !== 'margin') ||
+            (imageWrap !== 'behind' && imageWrap !== 'front')
+          )
+            continue
+          const dataUrl = await mediaDataUrl(
+            ctx.zip,
+            ctx.rels,
+            extraRid,
+            ctx.sourcePath ?? 'word/document.xml',
+          )
+          if (dataUrl)
+            extras.push({
+              imageDataUrl: dataUrl,
+              imageWidthPx,
+              imageHeightPx,
+              imageOffsetXEmu,
+              imageOffsetYEmu,
+              imageRelH,
+              imageRelV,
+              imageWrap,
+            })
+        }
         return {
           ...base,
           type: 'image',
           label: 'Image',
           imageDataUrl: image,
-          ...vmlImageMeta(detect),
+          ...meta,
+          ...(hostPageBreak(detect) ? { fieldDisplay: { kind: 'pageBreak' as const } } : {}),
+          ...(extras.length ? { vmlExtraPictures: extras } : {}),
         }
       }
     }
@@ -1852,7 +1905,7 @@ async function buildBlockOf(
       ...base,
       type: 'passthrough',
       label: ole.formulaDisplay ? 'Equation' : 'Embedded object',
-      previewText: ole.formulaDisplay ? ole.formulaDisplay.tokens.join('') : plainText(detect),
+      previewText: ole.formulaDisplay ? ole.formulaDisplay.tokens.join('') : previewText(detect),
       ...ole,
     }
   }
@@ -2899,7 +2952,7 @@ function buildTextParagraph(
   const pNode = prepared?.node ?? textParagraphNode(xml)
   if (!pNode) {
     const label = pNode === null ? 'Paragraph' : 'Unknown paragraph'
-    return { ...base, type: 'passthrough', label, previewText: plainText(xml) }
+    return { ...base, type: 'passthrough', label, previewText: previewText(xml) }
   }
 
   const pPr = findChild(pNode, 'w:pPr')
@@ -5127,6 +5180,19 @@ function paraFrameOf(a: Record<string, string>): ParaFrame | undefined {
   )
     frame.yAlign = yAlign
   if (a['w:anchorLock'] === '1' || a['w:anchorLock'] === 'true') frame.anchorLock = true
+  // PDF conversions omit the default page anchors and wrap=none. A width
+  // alone is still an in-flow frame, even though its model offsets default to 0.
+  if (
+    num('w:x') != null &&
+    num('w:y') != null &&
+    !frame.hTwips &&
+    !frame.hAnchor &&
+    !frame.vAnchor &&
+    !frame.wrap &&
+    !frame.xAlign &&
+    !frame.yAlign
+  )
+    frame.pagePositioned = true
   return frame
 }
 
@@ -5176,7 +5242,7 @@ function foldFieldCodeParagraphs(blocks: Block[], ctx: BuildContext): void {
       if (runs) fieldDisplay.runs = runs
     }
     tail.fieldDisplay = fieldDisplay
-    tail.previewText = plainText(joined)
+    tail.previewText = previewText(joined)
     tail.label = fieldLabel(joined)
     for (let k = i; k < end; k++) {
       blocks[k].invisibleMarker = true
@@ -6505,7 +6571,7 @@ function tableSummary(xml: string): { label: string; previewText: string } {
   const rows = (xml.match(/<w:tr[\s>]/g) ?? []).length
   const firstRow = /<w:tr[\s>][\s\S]*?<\/w:tr>/.exec(xml)?.[0] ?? ''
   const cols = (firstRow.match(/<w:tc[\s>]/g) ?? []).length
-  return { label: `Table ${rows}×${cols}`, previewText: plainText(xml).slice(0, 120) }
+  return { label: `Table ${rows}×${cols}`, previewText: previewText(xml).slice(0, 120) }
 }
 
 /**
@@ -10115,9 +10181,9 @@ function imageMeta(xml: string, ctx?: BuildContext): ImageMeta {
  * Only the high-frequency subset: width/height, absolute position offsets,
  * behind-text z-index, and margin-relative centering.
  */
-function vmlImageMeta(xml: string): ImageMeta {
+function vmlImageMeta(xml: string, pict = xml): ImageMeta {
   const meta: ImageMeta = {}
-  const style = /<v:shape [^>]*style="([^"]*)"/.exec(xml)?.[1] ?? ''
+  const style = /<v:shape [^>]*style="([^"]*)"/.exec(pict)?.[1] ?? ''
   const w = parseFloat(/(?:^|;)width:([\d.]+)pt/.exec(style)?.[1] ?? '')
   const h = parseFloat(/(?:^|;)height:([\d.]+)pt/.exec(style)?.[1] ?? '')
   if (w > 0) meta.imageWidthPx = Math.round((w / 72) * 96)
@@ -10135,6 +10201,14 @@ function vmlImageMeta(xml: string): ImageMeta {
     const posV = /mso-position-vertical:(\w+)/.exec(style)?.[1]
     const relH = /mso-position-horizontal-relative:(\w+)/.exec(style)?.[1]
     const relV = /mso-position-vertical-relative:(\w+)/.exec(style)?.[1]
+    // Aspose/PDF conversions draw table grids as VML images positioned at
+    // absolute page coordinates: keep the page/margin anchor so the existing
+    // floating-picture placement resolves margin-left/top against the page
+    // instead of defaulting to column/paragraph (#3495).
+    if (posH === 'absolute' && (relH === 'page' || relH === 'margin') && Number.isFinite(mx))
+      meta.imageRelH = relH
+    if (posV === 'absolute' && (relV === 'page' || relV === 'margin') && Number.isFinite(my))
+      meta.imageRelV = relV
     if (
       (relH === 'margin' || relH === 'page') &&
       (relV === 'margin' || relV === 'page') &&
