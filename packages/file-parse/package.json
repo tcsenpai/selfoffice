@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@selfoffice/docx-engine": "*",
+    "@selfoffice/pptx-engine": "*",
     "@selfoffice/xlsx-gateway": "*",
     "cfb": "^1.2.2",
     "fast-xml-parser": "^5.12.1",
