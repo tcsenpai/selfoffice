@@ -2989,8 +2989,13 @@ export function pmDocToSavePlan(
           // an inline shape has no position: a drag that preceded the inline
           // choice must not rebuild the anchor applyShapeWrapAt just removed
           if (textboxPositionChanged && mirrored !== SHAPE_INLINE_WRAP) {
-            const firstBox = (node.attrs?.textboxes as TextboxDisplay[] | undefined)?.[0]
+            const boxes = node.attrs?.textboxes as TextboxDisplay[] | undefined
+            const firstBox = boxes?.[0]
+            // a box alone in its paragraph keeps the wrap its anchor names, however it
+            // fits its column there; the paragraph's wrap says nothing of several drawings
+            const named = boxes?.length === 1 && !firstBox?.grouped && !firstBox?.behind
             const wrap =
+              (named ? mirrored : null) ??
               (firstBox ? shapeWrapOf(firstBox) : null) ??
               mirrored ??
               original.imageWrap ??
@@ -3856,6 +3861,19 @@ function tableTextsPatchFromModel(
       // the PM model never carries continuation-cell content: their original bytes stay
       if (!originalCell || cell.vMerge === 'continue') return null
       const pPrPatches = cellParagraphPropertiesPatch(cell, originalCell)
+      const origTexts = parsedCellParaTexts(originalCell)
+      const rich = cell.richParas
+      const origRich = originalCell.richParas
+      /** paragraph by paragraph, null for one that kept its text and math; null as a whole when they do not line up */
+      const textPatches = (): CellParaPatch[] | null =>
+        rich && rich.length === cell.paras.length && rich.length === origTexts.length
+          ? rich.map((p, i) =>
+              p.runs.map((run) => run.text).join('') === origTexts[i] &&
+              !cellParaMathChanged(p.runs, origRich?.[i]?.runs)
+                ? null
+                : cellParaPatch(p.runs, origRich?.[i]?.runs),
+            )
+          : null
       // nested tables: diff cell texts per table; changes go through the recursive surgical patch
       if (cell.nestedTables?.length && originalCell.nestedTables?.length) {
         const nested = cell.nestedTables.map((nt, i) => {
@@ -3864,15 +3882,13 @@ function tableTextsPatchFromModel(
           const grid = nestedTextsDiff(nt, origNt)
           return grid
         })
-        if (nested.some((g) => g !== null) || pPrPatches) {
+        const beside = textPatches()
+        if (nested.some((g) => g !== null) || pPrPatches || beside?.some((p) => p !== null)) {
           changed = true
-          return { nested, pPrPatches }
+          return { nested, pPrPatches, ...(beside ? { paras: beside } : {}) }
         }
         return null
       }
-      const origTexts = parsedCellParaTexts(originalCell)
-      const rich = cell.richParas
-      const origRich = originalCell.richParas
       const hasMathChange =
         !!rich &&
         rich.length === origTexts.length &&
@@ -3886,15 +3902,8 @@ function tableTextsPatchFromModel(
       // rich paragraph patches keep per-run formatting, hyperlinks and images;
       // untouched paragraphs (per-index text and math match) keep their original bytes
       if (rich && rich.length === cell.paras.length) {
-        if (rich.length === origTexts.length) {
-          const paras = rich.map((p, i): CellParaPatch =>
-            p.runs.map((run) => run.text).join('') === origTexts[i] &&
-            !cellParaMathChanged(p.runs, origRich?.[i]?.runs)
-              ? null
-              : cellParaPatch(p.runs, origRich?.[i]?.runs),
-          )
-          return pPrPatches ? { paras, pPrPatches } : paras
-        }
+        const lined = textPatches()
+        if (lined) return pPrPatches ? { paras: lined, pPrPatches } : lined
         const paras = rich.map((p): CellParaPatch => ({ runs: p.runs }))
         return pPrPatches ? { paras, pPrPatches } : paras
       }
@@ -4297,6 +4306,8 @@ interface ShapeWrapChange {
   zChanged: boolean
 }
 
+const wrapKindOf = (wrap: unknown): string => String(wrap ?? '').replace(/-(?:left|right)$/, '')
+
 /** Per-box wrap/rank changes of a shape node vs its parsed original. */
 function shapeWrapPatchOf(
   node: { attrs?: Record<string, unknown> } | null,
@@ -4312,7 +4323,12 @@ function shapeWrapPatchOf(
     const origMode = shapeWrapOf(originals[i])
     const z = boxes[i].z ?? 0
     const origZ = originals[i].z ?? 0
-    const wrapChanged = mode !== origMode
+    // a moved box can fit its column another way under the wrap it had
+    const refitted =
+      boxes.length === 1 &&
+      wrapKindOf(node?.attrs?.imageWrap) === wrapKindOf(original.imageWrap) &&
+      !!original.imageWrap
+    const wrapChanged = mode !== origMode && !refitted
     const zChanged = z !== origZ
     if (wrapChanged || zChanged) {
       out.push({

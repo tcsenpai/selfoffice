@@ -43,6 +43,7 @@ import {
   ruleBookmarkName,
 } from './parse-props'
 import {
+  cellXmlParagraphs,
   cellXmlTables,
   patchCellParagraphPropertiesXml,
   resolvePropChangeXml,
@@ -231,8 +232,9 @@ export function patchImageParagraphXml(xml: string, patch: ImagePatch): string {
   return out
 }
 
+/** the first one: a drawing's own comes before any inside its text */
 const WRAP_ELEMENT_RE =
-  /<wp:wrapNone\s*\/>|<wp:wrapSquare[^>]*\/>|<wp:wrapTight[^>]*\/>|<wp:wrapThrough[^>]*\/>|<wp:wrapTopAndBottom\s*\/>|<wp:wrapSquare[\s\S]*?<\/wp:wrapSquare>|<wp:wrapTight[\s\S]*?<\/wp:wrapTight>|<wp:wrapThrough[\s\S]*?<\/wp:wrapThrough>|<wp:wrapTopAndBottom[\s\S]*?<\/wp:wrapTopAndBottom>/g
+  /<wp:wrapNone\s*\/>|<wp:wrapSquare[^>]*\/>|<wp:wrapTight[^>]*\/>|<wp:wrapThrough[^>]*\/>|<wp:wrapTopAndBottom\s*\/>|<wp:wrapSquare[\s\S]*?<\/wp:wrapSquare>|<wp:wrapTight[\s\S]*?<\/wp:wrapTight>|<wp:wrapThrough[\s\S]*?<\/wp:wrapThrough>|<wp:wrapTopAndBottom[\s\S]*?<\/wp:wrapTopAndBottom>/
 
 /** the outline Word gives a rectangular picture, in 21600ths of its extent */
 const RECT_WRAP_POLYGON =
@@ -333,6 +335,21 @@ export function applyImageZOrder(xml: string, zOrder?: number): string {
 }
 
 /**
+ * `edit` made to one drawing of a paragraph, its first floating one, else its
+ * first: every wp:anchor needs a wrap element of its own, or Word refuses the
+ * file, so the drawings beside it keep theirs. Null when `xml` is no more than
+ * one drawing.
+ */
+function inOneDrawing(xml: string, edit: (drawing: string) => string): string | null {
+  const drawings = xmlSegments(xml, 'w:drawing', 0, xml.length)
+  const at = (seg: { start: number; end: number }) => xml.slice(seg.start, seg.end)
+  const own =
+    drawings.find((seg) => /^<w:drawing[^>]*>\s*<wp:anchor[\s>]/.test(at(seg))) ?? drawings[0]
+  if (!own || drawings.length === 1) return null
+  return xml.slice(0, own.start) + edit(at(own)) + xml.slice(own.end)
+}
+
+/**
  * Switch an image paragraph between inline (in line with text, wrap = null) and floating
  * (wp:anchor with the given wrap mode). Position/wrap elements are rebuilt;
  * extent, docPr and the pic graphic stay untouched.
@@ -354,6 +371,8 @@ export function applyImageWrap(
   marginAlign?: { h: 'left' | 'center' | 'right'; v: 'top' | 'center' | 'bottom' },
   zOrder?: number,
 ): string {
+  const among = inOneDrawing(xml, (d) => applyImageWrap(d, wrap, posOffset, marginAlign, zOrder))
+  if (among !== null) return among
   const hasAnchor = /<wp:anchor[\s>]/.test(xml)
   // Original wrapTight/wrapThrough bytes (including wp:wrapPolygon) — reused as a whole
   // when the target is still the same wrap kind
@@ -604,6 +623,8 @@ export function swapAnchorWrap(
   zOrder?: number,
   block?: { xEmu?: number | null },
 ): string {
+  const among = inOneDrawing(xml, (d) => swapAnchorWrap(d, wrap, zOrder, block))
+  if (among !== null) return among
   const reads = (out: string) => anchorWrapOf(out, !!block) === wrap
   const was = anchorWrapOf(xml, !!block)
   if (!was) return applyImageWrap(xml, wrap, undefined, undefined, zOrder)
@@ -894,14 +915,15 @@ export function xmlSegments(
  * behavior (first paragraph's pPr / first run's rPr for every paragraph); rich
  * entries regenerate full runs against their own original paragraph's pPr, and
  * null entries keep the original paragraph bytes untouched.
- * Returns null when the cell is too complex to patch safely (nested table).
+ * A cell that holds a table takes the text of its own paragraphs in place only
+ * (patchTextBesideTables).
  */
 function patchCellXml(
   tcXml: string,
   paras: readonly CellParaPatch[],
   originalCell?: TableCell,
 ): string | null {
-  if (tcXml.indexOf('<w:tbl', 1) !== -1) return null
+  if (tcXml.indexOf('<w:tbl', 1) !== -1) return patchTextBesideTables(tcXml, paras)
   const openTag = /^<w:tc(?:\s[^>]*)?>/.exec(tcXml)?.[0]
   if (!openTag) return null
   const tcPr = elementXml(tcXml, 'w:tcPr')
@@ -1014,6 +1036,27 @@ function patchCellXml(
 }
 
 /**
+ * The text typed beside a table in a cell, put into the w:t elements it was typed in: the
+ * rest of the cell keeps its bytes, and so does a paragraph whose edit is more than text.
+ * Null when the cell's paragraphs are not the ones of the patch.
+ */
+function patchTextBesideTables(tcXml: string, paras: readonly CellParaPatch[]): string | null {
+  const own = cellXmlParagraphs(tcXml)
+  if (own.length !== paras.length) return null
+  let out = ''
+  let cursor = 0
+  own.forEach((p, i) => {
+    const entry = paras[i]
+    const edited =
+      entry && typeof entry === 'object' ? entry.inPlace?.(tcXml.slice(p.start, p.end)) : null
+    if (!edited) return
+    out += tcXml.slice(cursor, p.start) + edited
+    cursor = p.end
+  })
+  return out + tcXml.slice(cursor)
+}
+
+/**
  * Join a rebuilt cell's paragraphs, putting back any editing-permission
  * marker the rebuild lost: markers of paragraphs that no longer line up
  * (paragraphs added or removed) go to the start of the first and the end of
@@ -1093,7 +1136,7 @@ export type CellParaPatch =
 export type CellTextsPatch =
   | readonly CellParaPatch[]
   | {
-      /** this cell's own text (optional; rewriting the outer text of a cell containing a nested table is not supported yet) */
+      /** this cell's own text */
       paras?: readonly CellParaPatch[]
       pPrPatches?: readonly CellParagraphPropertiesPatch[]
       /** one cell grid per direct nested table (null = leave that nested table untouched) */
